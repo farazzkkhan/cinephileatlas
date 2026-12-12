@@ -1,6 +1,6 @@
-# FilmAtlas
+# CinephileAtlas
 
-Explore the real-world filming locations of movies on an interactive full-screen Google Maps globe.
+Explore the real-world filming locations of movies, TV shows, and anime on an interactive full-screen Google Maps globe at **cinephileatlas.com**.
 
 ## Features
 

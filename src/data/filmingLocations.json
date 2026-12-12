@@ -1,5 +1,190 @@
 [
   {
+    "id": "spirited-away-jiufen",
+    "movieTitle": "Spirited Away",
+    "releaseYear": 2001,
+    "mediaType": "anime",
+    "accessStatus": "public",
+    "visitorTip": "Public hillside stairs in Jiufen Old Street; arrive around 5 PM before dusk to watch the red lanterns light up.",
+    "genres": [
+      "Drama",
+      "Fantasy"
+    ],
+    "realSpot": "A-Mei Tea House & Shuqi Road Steps",
+    "realCity": "New Taipei",
+    "realCountry": "Taiwan",
+    "continent": "Asia",
+    "movieSetting": "Spirit Realm Bathhouse Town",
+    "shotDiffersFromSet": true,
+    "isStandIn": true,
+    "lat": 25.1095,
+    "lng": 121.8442,
+    "sceneNote": "Mist-shrouded stone steps and glowing red-lantern teahouses of Jiufen closely mirror the enchanting spirit town atmosphere where Chihiro wanders toward Yubaba’s bathhouse.",
+    "posterAccent": "#7E22CE",
+    "imdbId": "tt0245429",
+    "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/A-mei_Tea_House.jpg/3840px-A-mei_Tea_House.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/mSDsSDwaP3E7dEfUPWy4J0djt4O.jpg"
+  },
+  {
+    "id": "slam-dunk-kamakura-crossing",
+    "movieTitle": "Slam Dunk",
+    "releaseYear": 1993,
+    "mediaType": "anime",
+    "accessStatus": "public",
+    "visitorTip": "Active Enoden coastal railway crossing; stay strictly behind the yellow safety lines when photographing passing green trains.",
+    "genres": [
+      "Action",
+      "Drama"
+    ],
+    "realSpot": "Kamakurakōkōmae Station Crossing",
+    "realCity": "Kamakura",
+    "realCountry": "Japan",
+    "continent": "Asia",
+    "movieSetting": "Shonan Coast, Kanagawa, Japan",
+    "shotDiffersFromSet": false,
+    "isStandIn": false,
+    "lat": 35.3067,
+    "lng": 139.5005,
+    "sceneNote": "Immortalized in the opening credits of Slam Dunk, Hanamichi Sakuragi waits at this coastal rail crossing with Sagami Bay sparkling behind the passing Enoden train.",
+    "posterAccent": "#9333EA",
+    "imdbId": "tt0303528",
+    "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/Kamakurakokomae_station_2020_8_21.jpg/3840px-Kamakurakokomae_station_2020_8_21.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/rBgzI1a126JWA7YJd7p1NBmC61z.jpg"
+  },
+  {
+    "id": "your-name-suga-shrine-stairs",
+    "movieTitle": "Your Name",
+    "releaseYear": 2016,
+    "mediaType": "anime",
+    "accessStatus": "public",
+    "visitorTip": "Free public neighborhood stairs near Yotsuya-sanchome Station; go early morning and keep quiet for nearby apartments.",
+    "genres": [
+      "Drama",
+      "Romance",
+      "Fantasy"
+    ],
+    "realSpot": "Suga Shrine Red-Handrail Stairs",
+    "realCity": "Tokyo",
+    "realCountry": "Japan",
+    "continent": "Asia",
+    "movieSetting": "Shinjuku, Tokyo, Japan",
+    "shotDiffersFromSet": false,
+    "isStandIn": false,
+    "lat": 35.6852,
+    "lng": 139.7235,
+    "sceneNote": "Makoto Shinkai painstakingly modeled this quiet residential staircase leading up to Suga Shrine for the film’s unforgettable closing reunion where Taki and Mitsuha pass each other and turn around.",
+    "posterAccent": "#9333EA",
+    "imdbId": "tt5311514",
+    "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/en/0/0b/Your_Name_poster.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/mMtUybQ6hL24FXo0F3Z4j2KG7kZ.jpg"
+  },
+  {
+    "id": "stranger-things-hawkins-high",
+    "movieTitle": "Stranger Things",
+    "releaseYear": 2016,
+    "mediaType": "tv",
+    "accessStatus": "private_exterior",
+    "visitorTip": "Former public school campus outside Atlanta; check local signage and photograph respectfully from the public perimeter road.",
+    "genres": [
+      "Sci-Fi",
+      "Drama",
+      "Thriller"
+    ],
+    "realSpot": "Patrick Henry High School Campus",
+    "realCity": "Atlanta",
+    "realCountry": "United States",
+    "continent": "North America",
+    "movieSetting": "Hawkins Middle & High School, Indiana",
+    "shotDiffersFromSet": true,
+    "isStandIn": true,
+    "lat": 33.5416,
+    "lng": -84.2286,
+    "sceneNote": "Located south of Atlanta in Stockbridge, this brick school campus stood in for both Hawkins Middle and Hawkins High, hosting the Snow Ball dance and Upside Down corridor showdowns.",
+    "posterAccent": "#B91C1C",
+    "imdbId": "tt4574334",
+    "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/3/38/Stranger_Things_logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/9P4IIMYY3HifqeruZq0ZZ9g7YUi.jpg"
+  },
+  {
+    "id": "got-dubrovnik-jesuit-stairs",
+    "movieTitle": "Game of Thrones",
+    "releaseYear": 2011,
+    "mediaType": "tv",
+    "accessStatus": "public",
+    "visitorTip": "Free public baroque staircase in Old Town Dubrovnik; arrive before 8:30 AM to beat cruise-ship tour groups.",
+    "genres": [
+      "Action",
+      "Drama",
+      "Fantasy"
+    ],
+    "realSpot": "Jesuit Stairs (Uz Jezuite)",
+    "realCity": "Dubrovnik",
+    "realCountry": "Croatia",
+    "continent": "Europe",
+    "movieSetting": "Great Sept of Baelor, King’s Landing",
+    "shotDiffersFromSet": true,
+    "isStandIn": true,
+    "lat": 42.6395,
+    "lng": 18.1097,
+    "sceneNote": "Dubrovnik’s sweeping 18th-century stone staircase doubled as the steps of the Great Sept of Baelor where Cersei Lannister begins her fateful Walk of Atonement through King’s Landing.",
+    "posterAccent": "#1D4ED8",
+    "imdbId": "tt0944947",
+    "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/6/67/The_walls_of_the_fortress_and_View_of_the_old_city._panorama.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg"
+  },
+  {
+    "id": "breaking-bad-pollos-hermanos",
+    "movieTitle": "Breaking Bad",
+    "releaseYear": 2008,
+    "mediaType": "tv",
+    "accessStatus": "public",
+    "visitorTip": "Operating Twisters Burgers & Burritos restaurant—stop in during lunch to see the wall mural and sit in Walter’s booth.",
+    "genres": [
+      "Drama",
+      "Thriller"
+    ],
+    "realSpot": "Twisters Burgers (Los Pollos Hermanos)",
+    "realCity": "Albuquerque",
+    "realCountry": "United States",
+    "continent": "North America",
+    "movieSetting": "Los Pollos Hermanos, Albuquerque, New Mexico",
+    "shotDiffersFromSet": false,
+    "isStandIn": false,
+    "lat": 35.0146,
+    "lng": -106.686,
+    "sceneNote": "South Valley fast-food joint dressed as Gus Fring’s immaculate flagship chicken restaurant, where Walter White first waits nervously to meet his future drug kingpin employer.",
+    "posterAccent": "#15803D",
+    "imdbId": "tt0903747",
+    "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/en/a/ae/Los_Pollos_Hermanos_logo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
+  },
+  {
+    "id": "breaking-bad-white-house",
+    "movieTitle": "Breaking Bad",
+    "releaseYear": 2008,
+    "mediaType": "tv",
+    "accessStatus": "private_exterior",
+    "visitorTip": "Private residence—please stay on the opposite sidewalk, keep voices low, and never throw props onto the roof.",
+    "genres": [
+      "Drama",
+      "Thriller"
+    ],
+    "realSpot": "3828 Piermont Dr NE (White Residence)",
+    "realCity": "Albuquerque",
+    "realCountry": "United States",
+    "continent": "North America",
+    "movieSetting": "308 Negra Arroyo Lane, Albuquerque, New Mexico",
+    "shotDiffersFromSet": false,
+    "isStandIn": false,
+    "lat": 35.1261,
+    "lng": -106.5365,
+    "sceneNote": "This quiet Northeast Heights ranch home served as the exterior of Walter and Skyler White’s family residence throughout all five seasons, including the infamous rooftop pizza toss.",
+    "posterAccent": "#15803D",
+    "imdbId": "tt0903747",
+    "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Breaking_Bad_logo.svg/500px-Breaking_Bad_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg"
+  },
+  {
     "id": "spider-man-bnd-senate-house",
     "movieTitle": "Spider-Man: Brand New Day",
     "releaseYear": 2026,
@@ -19,7 +204,10 @@
     "posterAccent": "#DC2626",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/8/85/Senate_House%2C_University_of_London.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Public university square on Malet Street; best photographed from the Bloomsbury pedestrian plaza in the morning."
   },
   {
     "id": "spider-man-bnd-battersea-park",
@@ -41,7 +229,10 @@
     "posterAccent": "#DC2626",
     "isStandIn": true,
     "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/34/Southwest_View_of_the_Battersea_Park_Pagoda_%2802%29.jpg/3840px-Southwest_View_of_the_Battersea_Park_Pagoda_%2802%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free public park open daily from dawn until dusk; walk West Carriage Drive near the Peace Pagoda."
   },
   {
     "id": "spider-man-bnd-glasgow-bothwell",
@@ -62,7 +253,10 @@
     "sceneNote": "Glasgow's Victorian grid of wide avenues and towering sandstone facades stood in for Midtown Manhattan during high-octane stunt and vehicle sequences. Steam vents and NYPD squad cars completed the trans-Atlantic illusion.",
     "posterAccent": "#DC2626",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/f9mM7tDrZ3LlHPQu9I5A6TTxTb9.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Open public downtown streets; Sunday mornings offer clear sightlines down St. Vincent Street without traffic."
   },
   {
     "id": "dark-knight-lasalle",
@@ -84,7 +278,10 @@
     "posterAccent": "#1E293B",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Chicago_Board_Of_Trade_Building.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Open financial-district canyon; stand near Jackson Blvd looking south toward the Board of Trade for the iconic framing."
   },
   {
     "id": "dark-knight-lower-wacker",
@@ -106,7 +303,10 @@
     "posterAccent": "#1E293B",
     "isStandIn": true,
     "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/Chicago_%28ILL%29%2C_Michigan-Wacker_Historic_District_-_%22_Wacker_drive_%22_%284824641365%29.jpg/3840px-Chicago_%28ILL%29%2C_Michigan-Wacker_Historic_District_-_%22_Wacker_drive_%22_%284824641365%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Active underground roadway with limited pedestrian sidewalks; use upper Wacker ramps or view safely from transit exits."
   },
   {
     "id": "inception-bir-hakeim",
@@ -128,7 +328,10 @@
     "posterAccent": "#0369A1",
     "isStandIn": false,
     "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Bir-Hakeim_bridge%2C_Paris_24_June_2021.jpg/3840px-Bir-Hakeim_bridge%2C_Paris_24_June_2021.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free 24/7 pedestrian promenade under the Metro viaduct; go before 9 AM for empty colonnade reflections."
   },
   {
     "id": "lotr-hobbiton",
@@ -150,7 +353,10 @@
     "posterAccent": "#15803D",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/c/ca/Waterhouse_Lake_Front.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/oiwc338EoBgS4sEI2ixAny4KQKg.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/oiwc338EoBgS4sEI2ixAny4KQKg.jpg",
+    "mediaType": "movie",
+    "accessStatus": "ticketed",
+    "visitorTip": "Guided tour ticket required via Hobbiton Movie Set Tours; book weeks ahead and wear comfortable walking shoes."
   },
   {
     "id": "dune-wadi-rum",
@@ -172,7 +378,10 @@
     "posterAccent": "#C2410C",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/5/56/Mountain_in_Wadi_Rum%2C_Jordan.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/xS0g3s4blsiPmtpjjb7chFjI1ip.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/xS0g3s4blsiPmtpjjb7chFjI1ip.jpg",
+    "mediaType": "movie",
+    "accessStatus": "ticketed",
+    "visitorTip": "Protected desert reserve requiring a small visitor entry pass and local Bedouin 4x4 guide; bring sun protection and water."
   },
   {
     "id": "joker-bronx-stairs",
@@ -193,7 +402,10 @@
     "posterAccent": "#B91C1C",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/9/93/Anderson_Avenue.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/rlay2M5QYvi6igbGcFjq8jxeusY.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/rlay2M5QYvi6igbGcFjq8jxeusY.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free public neighborhood stairs off W 167th St; visit during daylight and be respectful of local residents."
   },
   {
     "id": "harry-potter-leadenhall",
@@ -214,7 +426,10 @@
     "posterAccent": "#7C2D12",
     "isStandIn": false,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/4/46/Leadenhall_Market_In_London_-_Feb_2006_rotated.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/qrKcg4CbBm3165QNT3kQWQnqlTM.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/qrKcg4CbBm3165QNT3kQWQnqlTM.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free Victorian covered arcade open 24/7; weekdays after 6 PM or weekends are quietest for photos."
   },
   {
     "id": "harry-potter-glenfinnan",
@@ -234,7 +449,10 @@
     "sceneNote": "Sweeping across twenty-one stone arches above Loch Shiel, this historic railway viaduct carries the scarlet Hogwarts Express steam train. In the second film, Harry and Ron fly a charmed turquoise Ford Anglia perilously close above its tracks.",
     "posterAccent": "#7C2D12",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/zuYEvft5fuzBDOeq4ClYpiu9LlO.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/zuYEvft5fuzBDOeq4ClYpiu9LlO.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free hillside trail from the Glenfinnan Visitor Centre; check Jacobite Steam Train seasonal crossing times."
   },
   {
     "id": "mi-fallout-preikestolen",
@@ -255,7 +473,10 @@
     "posterAccent": "#0F172A",
     "isStandIn": true,
     "realLifePhotoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Lyse_Fjord_et_Preikestolen.jpg/3840px-Lyse_Fjord_et_Preikestolen.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/5jnoAA74Qwb5w6B9FMvnc20n6Ie.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/5jnoAA74Qwb5w6B9FMvnc20n6Ie.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free 4-hour round-trip mountain hike (May–Oct); wear sturdy hiking boots and check fjord wind forecasts."
   },
   {
     "id": "interstellar-svinafellsjokull",
@@ -276,7 +497,10 @@
     "sceneNote": "Ash-streaked crevasses and towering glacial ice ridges in southern Iceland portrayed the frozen, ammonia-choked world of Dr. Mann. The crew hauled full-scale Ranger spacecraft mockups onto the shifting glacier for Cooper and Mann's desperate fight.",
     "posterAccent": "#1D4ED8",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free glacier viewpoint trail from Skaftafell; never walk onto glacier ice without a certified guide and crampons."
   },
   {
     "id": "blade-runner-bradbury",
@@ -297,7 +521,10 @@
     "sceneNote": "Inside downtown Los Angeles' 1893 Victorian atrium of ornate ironwork cages and open-cage elevators, Rick Deckard hunts Roy Batty and Pris. Searchlights sweep through the skylight rain into J.F. Sebastian's decaying apartment.",
     "posterAccent": "#9333EA",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/2spEHYDcyE9r9mS7AFEscfKVDzO.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/2spEHYDcyE9r9mS7AFEscfKVDzO.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free ground-floor atrium entry during daytime hours (9 AM–5 PM); upper ironwork landings are reserved for tenants."
   },
   {
     "id": "star-wars-matmata",
@@ -318,7 +545,10 @@
     "sceneNote": "This sunken Berber courtyard carved into Tunisia's arid plateau served as the interior dining pit of Uncle Owen and Aunt Beru's moisture farm. Luke Skywalker eats blue milk here before discovering Princess Leia's distress message.",
     "posterAccent": "#CA8A04",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/zqkmTXzjkAgXmEWLRsY4UpTWCeo.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/zqkmTXzjkAgXmEWLRsY4UpTWCeo.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Operating desert hotel; stop by for mint tea or lunch to view the preserved Star Wars courtyard."
   },
   {
     "id": "lost-in-translation-park-hyatt",
@@ -339,7 +569,10 @@
     "posterAccent": "#BE185D",
     "isStandIn": false,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Shinjuku_Park_Tower_2018_from_MetGovBld.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/6ITVHoipvxAS8luzKtHTbPaHLtT.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/6ITVHoipvxAS8luzKtHTbPaHLtT.jpg",
+    "mediaType": "movie",
+    "accessStatus": "ticketed",
+    "visitorTip": "52nd-floor New York Bar has an evening cover charge and smart-casual dress code; check seasonal renovation schedules."
   },
   {
     "id": "parasite-jahamun-tunnel",
@@ -359,7 +592,10 @@
     "sceneNote": "During the torrential rainstorm, the Kim family flees the Parks' hillside mansion and descends endlessly downward through this dimly lit pedestrian tunnel. Bong Joon-ho uses the descent to mirror their plummeting social reality.",
     "posterAccent": "#065F46",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/hiKmpZMGZsrkA3cdce8a7Dpos1j.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/hiKmpZMGZsrkA3cdce8a7Dpos1j.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free public pedestrian underpass north of Gyeongbokgung; quietest late morning."
   },
   {
     "id": "gladiator-ait-benhaddou",
@@ -380,7 +616,10 @@
     "sceneNote": "The fortified earthen clay towers of this UNESCO desert village framed Proximo's provincial slave market and training arena. Outside its mud-brick walls, Maximus first steps onto the sand as a gladiator and rallies his fellow captives.",
     "posterAccent": "#B45309",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/Ar7QuJ7sJEiC0oP3I8fKBKIQD9u.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/Ar7QuJ7sJEiC0oP3I8fKBKIQD9u.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free pedestrian ksar across the river bridge; hire a local guide if exploring the upper granary views."
   },
   {
     "id": "mad-max-namib-desert",
@@ -401,7 +640,10 @@
     "sceneNote": "Endless ochre sand seas meeting the Atlantic coast outside Swakopmund provided the blistering expanse for the War Rig chase. Dozens of modified post-apocalyptic vehicles tore across these dunes in real-time practical stunt photography.",
     "posterAccent": "#EA580C",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/uT895WNwm0aIJRtGizcQhrejWUo.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/uT895WNwm0aIJRtGizcQhrejWUo.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Open coastal desert park outside Swakopmund; book a guided 4x4 dune tour rather than driving a standard rental."
   },
   {
     "id": "no-time-to-die-matera",
@@ -421,7 +663,10 @@
     "sceneNote": "Perched above ancient limestone caves, this stone aqueduct bridge launches the film's breathless pre-title chase. James Bond leaps off the parapet on an Aston Martin tether and rides a Triumph scrambler straight up Matera's narrow alleys.",
     "posterAccent": "#0F766E",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/x9td0NQha0t44K2qgcMipLOGjVi.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/x9td0NQha0t44K2qgcMipLOGjVi.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free public gorge bridge and Sassi stone lanes; go at sunrise for golden limestone light and zero crowds."
   },
   {
     "id": "matrix-martin-place",
@@ -443,7 +688,10 @@
     "posterAccent": "#16A34A",
     "isStandIn": true,
     "realLifePhotoUrl": "https://upload.wikimedia.org/wikipedia/commons/d/db/Martin_Place%2C_Feb_2023.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Open 24/7 civic pedestrian plaza in Sydney CBD; grab a coffee nearby and watch the lunchtime commuter flow."
   },
   {
     "id": "city-of-god-rio",
@@ -463,7 +711,10 @@
     "sceneNote": "Because filming inside the real Cidade de Deus was too dangerous at the time, Fernando Meirelles shot much of the film in nearby Cidade Alta. The dusty alleys hosted the iconic opening chicken-chase sequence weaving past armed teenagers.",
     "posterAccent": "#D97706",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/uvitbjFU4JqvMwIkMWHp69bmUzG.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/uvitbjFU4JqvMwIkMWHp69bmUzG.jpg",
+    "mediaType": "movie",
+    "accessStatus": "private_exterior",
+    "visitorTip": "Residential neighborhood; only visit with a trusted local guide or view from main transit corridors."
   },
   {
     "id": "la-la-land-cathys-corner",
@@ -483,7 +734,10 @@
     "sceneNote": "High along Mt. Hollywood Drive overlooking the San Fernando Valley at twilight, Mia and Sebastian perform 'A Lovely Night' in a single unbroken six-minute Steadicam shot beneath vintage streetlamps added specifically for the shoot.",
     "posterAccent": "#4338CA",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/nlPCdZlHtRNcF6C9hzUH4ebmV1w.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/nlPCdZlHtRNcF6C9hzUH4ebmV1w.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free Griffith Park fire-road overlook; park near the Observatory or Zoo and hike up at sunset for valley views."
   },
   {
     "id": "arrival-saint-fabien",
@@ -504,7 +758,10 @@
     "sceneNote": "Misty coastal pastures along the St. Lawrence River in Quebec doubled for the windswept plains of Montana. Here the U.S. military establishes its base camp beneath the hovering obsidian shell of the Heptapod spacecraft.",
     "posterAccent": "#334155",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8MUZz7oPXQftFTslZpRP3CVMOoq.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/8MUZz7oPXQftFTslZpRP3CVMOoq.jpg",
+    "mediaType": "movie",
+    "accessStatus": "private_exterior",
+    "visitorTip": "Quiet coastal farmland along the St. Lawrence; stay on public Route 132 pull-offs and respect private pastures."
   },
   {
     "id": "skyfall-glen-etive",
@@ -524,7 +781,10 @@
     "sceneNote": "James Bond parks his silver Aston Martin DB5 beside this moody single-track mountain road while escorting M toward his ancestral estate. Towering mist-covered peaks frame one of the franchise's most celebrated widescreen shots.",
     "posterAccent": "#1E3A8A",
     "isStandIn": false,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/wkA622CCN2X0uwpgqYEOnUYEDf5.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/wkA622CCN2X0uwpgqYEOnUYEDf5.jpg",
+    "mediaType": "movie",
+    "accessStatus": "public",
+    "visitorTip": "Free single-track Highland road with passing places; pull safely into marked laybys for photos."
   },
   {
     "id": "shawshank-reformatory",
@@ -544,7 +804,10 @@
     "sceneNote": "The imposing Romanesque Revival stone prison in northern Ohio stood in for Maine's Shawshank Penitentiary. Its towering facade, warden's office, and exercise yard witnessed Andy Dufresne's arrival and decades-long quest for freedom.",
     "posterAccent": "#475569",
     "isStandIn": true,
-    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/v8xVDqt8uCul3c3mgx4VpGCwxJC.jpg"
+    "sceneStillUrl": "https://image.tmdb.org/t/p/w780/v8xVDqt8uCul3c3mgx4VpGCwxJC.jpg",
+    "mediaType": "movie",
+    "accessStatus": "ticketed",
+    "visitorTip": "Historic museum open for self-guided and paranormal tours; check seasonal opening days online."
   },
   {
     "id": "wd-Q132689-Q99",

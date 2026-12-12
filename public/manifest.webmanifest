@@ -1,7 +1,7 @@
 {
-  "name": "FilmAtlas",
-  "short_name": "FilmAtlas",
-  "description": "Explore real-world movie filming locations on an interactive globe.",
+  "name": "CinephileAtlas",
+  "short_name": "CineAtlas",
+  "description": "Explore real-world movie, TV, and anime filming locations on an interactive globe at cinephileatlas.com.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",

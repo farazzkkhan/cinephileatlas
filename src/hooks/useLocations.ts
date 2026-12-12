@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { locationsService, matchesFilter, matchesQuery } from '../services/locationsService';
+import {
+  locationsService,
+  matchesEraFilter,
+  matchesFilter,
+  matchesMediaFilter,
+  matchesPassportFilter,
+  matchesQuery,
+} from '../services/locationsService';
 import { submissionsService } from '../services/submissionsService';
-import type { FilmingLocation, FilterChip } from '../types/location';
+import type {
+  EraFilter,
+  FilmingLocation,
+  FilterChip,
+  MediaFilter,
+  PassportFilter,
+} from '../types/location';
 
 function scoreLocationMatch(loc: FilmingLocation, q: string): number {
   const title = loc.movieTitle.toLowerCase();
@@ -18,7 +31,25 @@ function scoreLocationMatch(loc: FilmingLocation, q: string): number {
   return 10;
 }
 
-export function useLocations(activeFilter: FilterChip, searchQuery: string) {
+export interface UseLocationsOptions {
+  activeFilter: FilterChip;
+  mediaFilter: MediaFilter;
+  eraFilter: EraFilter;
+  passportFilter: PassportFilter;
+  visitedIds: string[];
+  bucketListIds: string[];
+  searchQuery: string;
+}
+
+export function useLocations({
+  activeFilter,
+  mediaFilter,
+  eraFilter,
+  passportFilter,
+  visitedIds,
+  bucketListIds,
+  searchQuery,
+}: UseLocationsOptions) {
   const [seedLocations, setSeedLocations] = useState<FilmingLocation[]>([]);
   const [dynamicLocations, setDynamicLocations] = useState<FilmingLocation[]>([]);
   const [communityLocations, setCommunityLocations] = useState<FilmingLocation[]>([]);
@@ -69,9 +100,19 @@ export function useLocations(activeFilter: FilterChip, searchQuery: string) {
     return merged;
   }, [communityLocations, dynamicLocations, seedLocations]);
 
+  const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
+  const bucketListSet = useMemo(() => new Set(bucketListIds), [bucketListIds]);
+
   const filteredLocations = useMemo(
-    () => allLocations.filter((loc) => matchesFilter(loc, activeFilter)),
-    [allLocations, activeFilter]
+    () =>
+      allLocations.filter(
+        (loc) =>
+          matchesFilter(loc, activeFilter) &&
+          matchesMediaFilter(loc, mediaFilter) &&
+          matchesEraFilter(loc, eraFilter) &&
+          matchesPassportFilter(loc, passportFilter, visitedSet, bucketListSet)
+      ),
+    [allLocations, activeFilter, mediaFilter, eraFilter, passportFilter, visitedSet, bucketListSet]
   );
 
   const searchSuggestions = useMemo(() => {
@@ -94,11 +135,65 @@ export function useLocations(activeFilter: FilterChip, searchQuery: string) {
     [allLocations]
   );
 
+  const getCityLocations = useCallback(
+    (city: string): FilmingLocation[] => {
+      const target = city.trim().toLowerCase();
+      if (!target) return [];
+      return allLocations.filter((loc) => loc.realCity.toLowerCase() === target);
+    },
+    [allLocations]
+  );
+
+  const getTitleLocations = useCallback(
+    (title: string): FilmingLocation[] => {
+      const target = title.trim().toLowerCase();
+      if (!target) return [];
+      return allLocations.filter((loc) => loc.movieTitle.toLowerCase() === target);
+    },
+    [allLocations]
+  );
+
+  const topTourCities = useMemo(() => {
+    const counts = new Map<string, { city: string; country: string; count: number }>();
+    for (const loc of allLocations) {
+      const key = loc.realCity.trim().toLowerCase();
+      if (!key) continue;
+      const existing = counts.get(key);
+      if (!existing) {
+        counts.set(key, { city: loc.realCity, country: loc.realCountry, count: 1 });
+      } else {
+        existing.count += 1;
+      }
+    }
+
+    const featured = ['London', 'New York', 'Paris', 'Tokyo', 'Los Angeles', 'Chicago', 'Rome'];
+    const result: Array<{ city: string; country: string; count: number }> = [];
+    const used = new Set<string>();
+
+    for (const name of featured) {
+      const entry = counts.get(name.toLowerCase());
+      if (entry && entry.count >= 2) {
+        result.push(entry);
+        used.add(name.toLowerCase());
+      }
+    }
+
+    const remaining = Array.from(counts.entries())
+      .filter(([k, v]) => !used.has(k) && v.count >= 2)
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([, v]) => v);
+
+    return [...result, ...remaining].slice(0, 8);
+  }, [allLocations]);
+
   return {
     allLocations,
     filteredLocations,
     searchSuggestions,
     getSiblingLocations,
+    getCityLocations,
+    getTitleLocations,
+    topTourCities,
     addLocations,
     addCommunityLocation,
     isLoading,

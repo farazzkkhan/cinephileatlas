@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_PATH = path.resolve(__dirname, '../src/data/filmingLocations.json');
 const SPARQL_ENDPOINT = 'https://query.wikidata.org/sparql';
-const USER_AGENT = 'FilmAtlas/1.0 (https://github.com/filmatlas; educational filming-location atlas)';
+const USER_AGENT = 'CinephileAtlas/1.0 (https://cinephileatlas.com; filming-location atlas)';
 const MAX_WIKIDATA_PINS = 1500;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -528,6 +528,8 @@ async function main() {
       id: `wd-${pair.filmQid}-${pair.locQid}`,
       movieTitle: film.title,
       releaseYear: film.releaseYear,
+      mediaType: 'movie',
+      accessStatus: 'public',
       genres: film.genres,
       realSpot: place.realSpot,
       realCity: place.realCity,

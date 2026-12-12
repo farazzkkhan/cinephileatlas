@@ -298,6 +298,8 @@ export async function searchGlobalMovieLocations(rawQuery: string): Promise<Film
       id,
       movieTitle,
       releaseYear,
+      mediaType: 'movie',
+      accessStatus: 'public',
       genres,
       realSpot,
       realCity,

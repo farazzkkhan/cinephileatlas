@@ -10,12 +10,15 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
-import type { FilmingLocation } from '../types/location';
+import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
 import { compressProofImageToDataUrl, dataUrlToBlob } from '../utils/imageCompression';
 
 export interface NewLocationSubmissionInput {
   movieTitle: string;
   releaseYear: number;
+  mediaType: MediaType;
+  accessStatus: AccessStatus;
+  visitorTip: string;
   genre: string;
   realLocationName: string;
   movieSetting: string;
@@ -26,10 +29,12 @@ export interface NewLocationSubmissionInput {
   proofFile: File;
 }
 
-const IDB_NAME = 'filmatlas-community-db';
+const IDB_NAME = 'cinephileatlas-community-db';
+const LEGACY_IDB_NAME = 'filmatlas-community-db';
 const IDB_STORE = 'submissions';
 const IDB_VERSION = 1;
-const LS_FALLBACK_KEY = 'filmatlas_community_submissions_v1';
+const LS_FALLBACK_KEY = 'cinephileatlas_community_submissions_v1';
+const LEGACY_LS_FALLBACK_KEY = 'filmatlas_community_submissions_v1';
 
 function getFirebaseConfig() {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
@@ -68,14 +73,14 @@ export function isFirebaseConfigured(): boolean {
   return Boolean(getFirebaseConfig());
 }
 
-function openSubmissionsDb(): Promise<IDBDatabase> {
+function openSubmissionsDb(dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
 
-    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+    const request = indexedDB.open(dbName, IDB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(IDB_STORE)) {
@@ -87,33 +92,60 @@ function openSubmissionsDb(): Promise<IDBDatabase> {
   });
 }
 
-async function readLocalSubmissions(): Promise<FilmingLocation[]> {
+async function readIdbStore(dbName: string): Promise<FilmingLocation[]> {
   try {
-    const db = await openSubmissionsDb();
+    const db = await openSubmissionsDb(dbName);
     return await new Promise<FilmingLocation[]>((resolve, reject) => {
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        resolve([]);
+        return;
+      }
       const tx = db.transaction(IDB_STORE, 'readonly');
       const store = tx.objectStore(IDB_STORE);
       const req = store.getAll();
-      req.onsuccess = () => {
-        const items = (req.result as FilmingLocation[]) ?? [];
-        items.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-        resolve(items);
-      };
+      req.onsuccess = () => resolve((req.result as FilmingLocation[]) ?? []);
       req.onerror = () => reject(req.error);
     });
   } catch {
+    return [];
+  }
+}
+
+async function readLocalSubmissions(): Promise<FilmingLocation[]> {
+  try {
+    const [primary, legacyIdb] = await Promise.all([
+      readIdbStore(IDB_NAME),
+      readIdbStore(LEGACY_IDB_NAME),
+    ]);
+
+    let legacyLs: FilmingLocation[] = [];
     try {
-      const raw = localStorage.getItem(LS_FALLBACK_KEY);
-      return raw ? (JSON.parse(raw) as FilmingLocation[]) : [];
+      const rawCurrent = localStorage.getItem(LS_FALLBACK_KEY);
+      const rawLegacy = localStorage.getItem(LEGACY_LS_FALLBACK_KEY);
+      if (rawCurrent) legacyLs = legacyLs.concat(JSON.parse(rawCurrent) as FilmingLocation[]);
+      if (rawLegacy) legacyLs = legacyLs.concat(JSON.parse(rawLegacy) as FilmingLocation[]);
     } catch {
-      return [];
+      // ignore
     }
+
+    const mergedMap = new Map<string, FilmingLocation>();
+    for (const item of [...primary, ...legacyIdb, ...legacyLs]) {
+      if (item?.id && !mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+      }
+    }
+
+    const items = Array.from(mergedMap.values());
+    items.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+    return items;
+  } catch {
+    return [];
   }
 }
 
 async function saveLocalSubmission(location: FilmingLocation): Promise<void> {
   try {
-    const db = await openSubmissionsDb();
+    const db = await openSubmissionsDb(IDB_NAME);
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
@@ -225,6 +257,9 @@ class SubmissionsService {
       id,
       movieTitle: input.movieTitle.trim(),
       releaseYear: input.releaseYear,
+      mediaType: input.mediaType,
+      accessStatus: input.accessStatus,
+      visitorTip: input.visitorTip.trim() || undefined,
       genres: [input.genre],
       realSpot,
       realCity,
@@ -236,7 +271,12 @@ class SubmissionsService {
       lat: Number(input.lat.toFixed(5)),
       lng: Number(input.lng.toFixed(5)),
       sceneNote: input.sceneNote.trim(),
-      posterAccent: '#DC2626',
+      posterAccent:
+        input.mediaType === 'tv'
+          ? '#2563EB'
+          : input.mediaType === 'anime'
+            ? '#9333EA'
+            : '#DC2626',
       sceneStillUrl,
       isCommunityPin: true,
       createdAt,

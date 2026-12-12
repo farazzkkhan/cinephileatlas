@@ -17,7 +17,7 @@ import {
   isFirebaseConfigured,
   submissionsService,
 } from '../services/submissionsService';
-import type { FilmingLocation } from '../types/location';
+import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
 
 interface AddLocationModalProps {
   isOpen: boolean;
@@ -56,6 +56,9 @@ export const AddLocationModal = memo(function AddLocationModal({
 }: AddLocationModalProps) {
   const [movieTitle, setMovieTitle] = useState('');
   const [releaseYear, setReleaseYear] = useState(String(new Date().getFullYear()));
+  const [mediaType, setMediaType] = useState<MediaType>('movie');
+  const [accessStatus, setAccessStatus] = useState<AccessStatus>('public');
+  const [visitorTip, setVisitorTip] = useState('');
   const [genre, setGenre] = useState('Action');
   const [realLocationName, setRealLocationName] = useState('');
   const [movieSetting, setMovieSetting] = useState('');
@@ -141,12 +144,15 @@ export const AddLocationModal = memo(function AddLocationModal({
         }
       }
 
-      // OpenStreetMap Nominatim fallback when Google Geocoder isn't active
       const res = await fetch(
         `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`
       );
       if (res.ok) {
-        const items = (await res.json()) as Array<{ lat: string; lon: string; display_name?: string }>;
+        const items = (await res.json()) as Array<{
+          lat: string;
+          lon: string;
+          display_name?: string;
+        }>;
         if (items[0]) {
           const lat = Number(items[0].lat);
           const lng = Number(items[0].lon);
@@ -172,6 +178,9 @@ export const AddLocationModal = memo(function AddLocationModal({
   const resetForm = () => {
     setMovieTitle('');
     setReleaseYear(String(new Date().getFullYear()));
+    setMediaType('movie');
+    setAccessStatus('public');
+    setVisitorTip('');
     setGenre('Action');
     setRealLocationName('');
     setMovieSetting('');
@@ -186,7 +195,7 @@ export const AddLocationModal = memo(function AddLocationModal({
     setValidationError(null);
 
     if (!movieTitle.trim()) {
-      setValidationError('Please enter the Movie Title.');
+      setValidationError('Please enter the Movie / Show / Anime Title.');
       return;
     }
 
@@ -218,7 +227,7 @@ export const AddLocationModal = memo(function AddLocationModal({
 
     if (!proofFile) {
       setValidationError(
-        'Movie proof screenshot is required! Please attach a JPG, PNG, or WebP frame from the movie (max 5MB).'
+        'Screenshot proof is required! Please attach a JPG, PNG, or WebP frame from the title (max 5MB).'
       );
       return;
     }
@@ -228,6 +237,9 @@ export const AddLocationModal = memo(function AddLocationModal({
       const created = await submissionsService.submitLocation({
         movieTitle,
         releaseYear: parsedYear,
+        mediaType,
+        accessStatus,
+        visitorTip,
         genre,
         realLocationName,
         movieSetting,
@@ -250,10 +262,12 @@ export const AddLocationModal = memo(function AddLocationModal({
     }
   };
 
-  // Minimized floating picker bar when user is actively clicking on the map
   if (isPickingOnMap) {
     return (
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92vw] max-w-md pointer-events-auto">
+      <div
+        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+        className="fixed left-1/2 -translate-x-1/2 z-50 w-[92vw] max-w-md pointer-events-auto"
+      >
         <div className="bg-slate-900/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="shrink-0 w-9 h-9 rounded-xl bg-red-600/20 text-red-400 flex items-center justify-center">
@@ -265,7 +279,7 @@ export const AddLocationModal = memo(function AddLocationModal({
               </div>
               <div className="text-[11px] text-slate-300 font-mono truncate">
                 {pickedCoords
-                  ? `Selected: ${pickedCoords.lat.toFixed(5)}, ${pickedCoords.lng.toFixed(5)} (drag to refine)`
+                  ? `Selected: ${pickedCoords.lat.toFixed(5)}, ${pickedCoords.lng.toFixed(5)}`
                   : 'Waiting for map click…'}
               </div>
             </div>
@@ -274,7 +288,7 @@ export const AddLocationModal = memo(function AddLocationModal({
           <button
             type="button"
             onClick={() => onTogglePickOnMap(false)}
-            className="shrink-0 px-3.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold cursor-pointer transition-colors"
+            className="shrink-0 min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold cursor-pointer transition-colors"
           >
             Done Picking
           </button>
@@ -295,7 +309,7 @@ export const AddLocationModal = memo(function AddLocationModal({
             <div>
               <h2 className="text-base font-bold text-slate-900">Add Filming Location</h2>
               <p className="text-xs text-slate-500">
-                Pin a real movie spot with screenshot proof
+                Pin a real spot on CinephileAtlas with screenshot proof
               </p>
             </div>
           </div>
@@ -307,9 +321,9 @@ export const AddLocationModal = memo(function AddLocationModal({
               onClose();
             }}
             aria-label="Close submission form"
-            className="w-8 h-8 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+            className="w-10 h-10 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -340,7 +354,7 @@ export const AddLocationModal = memo(function AddLocationModal({
               <button
                 type="button"
                 onClick={() => onTogglePickOnMap(true)}
-                className="shrink-0 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="shrink-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Crosshair className="w-3.5 h-3.5 text-red-400" />
                 <span>{pickedCoords ? 'Repick on Map' : 'Pick on Map'}</span>
@@ -364,7 +378,7 @@ export const AddLocationModal = memo(function AddLocationModal({
                   type="button"
                   onClick={() => void handleAddressLookup()}
                   disabled={isGeocoding}
-                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   {isGeocoding ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -377,24 +391,39 @@ export const AddLocationModal = memo(function AddLocationModal({
             </div>
           </div>
 
-          {/* Step 2: Movie Details */}
+          {/* Step 2: Title, Year, Media Type, Genre */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-6">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Movie Title *
+                Title *
               </label>
               <input
                 type="text"
                 value={movieTitle}
                 onChange={(e) => setMovieTitle(e.target.value)}
-                placeholder="e.g. Joker"
+                placeholder="e.g. Joker, Breaking Bad, Your Name"
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-slate-400 select-text"
               />
             </div>
 
             <div className="sm:col-span-3">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Release Year *
+                Media Type *
+              </label>
+              <select
+                value={mediaType}
+                onChange={(e) => setMediaType(e.target.value as MediaType)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:border-slate-400"
+              >
+                <option value="movie">Movie</option>
+                <option value="tv">TV Show</option>
+                <option value="anime">Anime</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Year *
               </label>
               <input
                 type="number"
@@ -405,8 +434,10 @@ export const AddLocationModal = memo(function AddLocationModal({
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-slate-400 select-text"
               />
             </div>
+          </div>
 
-            <div className="sm:col-span-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Genre *
               </label>
@@ -420,6 +451,21 @@ export const AddLocationModal = memo(function AddLocationModal({
                     {g}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Access Status *
+              </label>
+              <select
+                value={accessStatus}
+                onChange={(e) => setAccessStatus(e.target.value as AccessStatus)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:border-slate-400"
+              >
+                <option value="public">Public Access</option>
+                <option value="ticketed">Ticket Required</option>
+                <option value="private_exterior">Private Property (View from Street)</option>
               </select>
             </div>
           </div>
@@ -441,7 +487,7 @@ export const AddLocationModal = memo(function AddLocationModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                In-Movie Setting *
+                In-Story Setting *
               </label>
               <input
                 type="text"
@@ -453,7 +499,6 @@ export const AddLocationModal = memo(function AddLocationModal({
             </div>
           </div>
 
-          {/* Auto-detected Shot ≠ Set indicator */}
           {realLocationName.trim() && movieSetting.trim() && (
             <div className="flex items-center gap-2 text-xs">
               {shotDiffersFromSet ? (
@@ -470,6 +515,20 @@ export const AddLocationModal = memo(function AddLocationModal({
             </div>
           )}
 
+          {/* Visitor Tip */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Visitor Tip (Recommended)
+            </label>
+            <input
+              type="text"
+              value={visitorTip}
+              onChange={(e) => setVisitorTip(e.target.value)}
+              placeholder="e.g. Free public stairs; go before 9 AM to avoid crowds"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-slate-400 select-text"
+            />
+          </div>
+
           {/* Step 4: Scene Description */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -484,11 +543,11 @@ export const AddLocationModal = memo(function AddLocationModal({
             />
           </div>
 
-          {/* Step 5: Mandatory Movie Proof Screenshot */}
+          {/* Step 5: Mandatory Proof Screenshot */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-semibold text-slate-700">
-                Movie Proof Screenshot * <span className="text-red-600">(Required)</span>
+                Screenshot Proof * <span className="text-red-600">(Required)</span>
               </label>
               <span className="text-[11px] text-slate-400">JPG, PNG, or WebP · Max 5MB</span>
             </div>
@@ -497,7 +556,7 @@ export const AddLocationModal = memo(function AddLocationModal({
               <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900">
                 <img
                   src={proofPreviewUrl}
-                  alt="Uploaded movie proof preview"
+                  alt="Uploaded proof preview"
                   className="w-full h-44 object-cover"
                 />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 flex items-center justify-between gap-2 text-white">
@@ -541,10 +600,10 @@ export const AddLocationModal = memo(function AddLocationModal({
                   <ImagePlus className="w-5 h-5" />
                 </div>
                 <p className="text-xs font-semibold text-slate-800">
-                  Drag & drop a movie frame here, or click to upload
+                  Drag & drop a scene frame here, or click to upload
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  This screenshot powers the &ldquo;In the Movie&rdquo; comparison slider.
+                  Powers the &ldquo;In the Movie&rdquo; photo comparison slider.
                 </p>
               </div>
             )}
@@ -573,14 +632,14 @@ export const AddLocationModal = memo(function AddLocationModal({
                   onTogglePickOnMap(false);
                   onClose();
                 }}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
               >
                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{isSubmitting ? 'Publishing…' : 'Publish Pin'}</span>

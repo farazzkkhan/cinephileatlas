@@ -14,7 +14,7 @@ export function SetupBanner() {
         </div>
         <div className="flex-1 min-w-0 text-xs leading-relaxed">
           <div className="font-semibold text-sm text-white mb-1">
-            Google Maps API Key Required for Live Globe
+            CinephileAtlas Live Globe Setup
           </div>
           <p className="text-slate-300">
             Showing preview globe mode. Create a{' '}

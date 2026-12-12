@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Film, Globe2, Loader2, MapPin, Search, X } from 'lucide-react';
+import { Film, Globe2, Loader2, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { FilmingLocation } from '../types/location';
-import { FilmAtlasLogo } from './FilmAtlasLogo';
+import { CinephileAtlasLogo } from './CinephileAtlasLogo';
 
 interface SearchBoxProps {
   query: string;
@@ -9,6 +9,8 @@ interface SearchBoxProps {
   suggestions: FilmingLocation[];
   onSelectLocation: (location: FilmingLocation) => void;
   onSearchGlobalDatabase: (query: string) => Promise<{ foundCount: number; error?: string }>;
+  activeFilterCount: number;
+  onOpenMobileFilters: () => void;
 }
 
 export const SearchBox = memo(function SearchBox({
@@ -17,6 +19,8 @@ export const SearchBox = memo(function SearchBox({
   suggestions,
   onSelectLocation,
   onSearchGlobalDatabase,
+  activeFilterCount,
+  onOpenMobileFilters,
 }: SearchBoxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -104,53 +108,76 @@ export const SearchBox = memo(function SearchBox({
   return (
     <div
       ref={containerRef}
-      className="fixed top-3 left-3 right-3 md:top-4 md:left-4 md:right-auto md:w-[376px] z-40 pointer-events-auto"
+      style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
+      className="fixed left-3 right-3 md:top-4 md:left-4 md:right-auto md:w-[412px] z-40 pointer-events-auto"
     >
-      <div className="bg-white rounded-full shadow-[0_2px_12px_rgba(0,0,0,0.22)] border border-slate-200/80 flex items-center h-12 px-3 gap-2.5 transition-shadow focus-within:shadow-[0_4px_18px_rgba(0,0,0,0.28)]">
-        {/* Redesigned FilmAtlas SVG Pin + Reel Logo */}
-        <div
-          className="flex items-center pl-0.5 pr-2.5 border-r border-slate-200 shrink-0"
-          title="FilmAtlas"
-        >
-          <FilmAtlasLogo size={26} showWordmark={true} compactWordmark={true} />
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0 bg-white rounded-full shadow-[0_2px_12px_rgba(0,0,0,0.22)] border border-slate-200/80 flex items-center h-12 px-2.5 sm:px-3 gap-2 transition-shadow focus-within:shadow-[0_4px_18px_rgba(0,0,0,0.28)]">
+          {/* Redesigned CinephileAtlas SVG Pin + Reel Logo */}
+          <div
+            className="flex items-center pl-0.5 pr-2 border-r border-slate-200 shrink-0"
+            title="CinephileAtlas"
+          >
+            <CinephileAtlasLogo size={25} showWordmark={true} compactWordmark={true} />
+          </div>
+
+          {/* Search Input */}
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onFocus={() => setIsOpen(true)}
+            onChange={(e) => {
+              onQueryChange(e.target.value);
+              setIsOpen(true);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder="Search movie, TV, anime, city..."
+            aria-label="Search filming locations by title, real city, or in-movie setting"
+            className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none select-text"
+          />
+
+          {/* Clear or Search Icon */}
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                onQueryChange('');
+                setGlobalFeedback(null);
+                setIsOpen(false);
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear search"
+              className="p-2 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : (
+            <span className="p-1.5 text-slate-400 pointer-events-none">
+              <Search className="w-4 h-4" />
+            </span>
+          )}
         </div>
 
-        {/* Search Input */}
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onFocus={() => setIsOpen(true)}
-          onChange={(e) => {
-            onQueryChange(e.target.value);
-            setIsOpen(true);
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder="Search any movie, city, or setting..."
-          aria-label="Search filming locations by movie title, real city, or in-movie setting"
-          className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none select-text"
-        />
-
-        {/* Clear or Search Icon */}
-        {query ? (
-          <button
-            type="button"
-            onClick={() => {
-              onQueryChange('');
-              setGlobalFeedback(null);
-              setIsOpen(false);
-              inputRef.current?.focus();
-            }}
-            aria-label="Clear search"
-            className="p-1.5 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        ) : (
-          <span className="p-1.5 text-slate-400 pointer-events-none">
-            <Search className="w-4 h-4" />
-          </span>
-        )}
+        {/* Mobile-only Compact Filters Button (keeps 80%+ screen open map) */}
+        <button
+          type="button"
+          onClick={onOpenMobileFilters}
+          aria-label="Open discovery filters"
+          className={`md:hidden shrink-0 h-12 min-w-[44px] px-3.5 rounded-full shadow-[0_2px_12px_rgba(0,0,0,0.22)] border flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
+            activeFilterCount > 0
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-800 border-slate-200/80'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          <span>Filters</span>
+          {activeFilterCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] leading-none">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Autocomplete Suggestions + Global Wikidata Lookup Dropdown */}
@@ -160,6 +187,14 @@ export const SearchBox = memo(function SearchBox({
             <ul role="listbox" className="divide-y divide-slate-100">
               {suggestions.map((loc, index) => {
                 const isActive = index === activeIndex;
+                const mediaType = loc.mediaType ?? 'movie';
+                const pinBadgeClass =
+                  mediaType === 'tv'
+                    ? 'bg-blue-50 text-blue-600'
+                    : mediaType === 'anime'
+                      ? 'bg-purple-50 text-purple-600'
+                      : 'bg-red-50 text-red-600';
+
                 return (
                   <li key={loc.id} role="option" aria-selected={isActive}>
                     <button
@@ -170,7 +205,9 @@ export const SearchBox = memo(function SearchBox({
                         isActive ? 'bg-slate-100' : 'hover:bg-slate-50'
                       }`}
                     >
-                      <span className="mt-0.5 shrink-0 w-7 h-7 rounded-full bg-red-50 text-red-600 flex items-center justify-center">
+                      <span
+                        className={`mt-0.5 shrink-0 w-7 h-7 rounded-full flex items-center justify-center ${pinBadgeClass}`}
+                      >
                         <MapPin className="w-4 h-4" />
                       </span>
                       <div className="flex-1 min-w-0">
@@ -178,9 +215,20 @@ export const SearchBox = memo(function SearchBox({
                           <span className="font-semibold text-sm text-slate-900 truncate">
                             {loc.movieTitle}
                           </span>
-                          <span className="text-xs text-slate-400 shrink-0">
-                            {loc.releaseYear}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {mediaType !== 'movie' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  mediaType === 'tv'
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : 'bg-purple-100 text-purple-700'
+                                }`}
+                              >
+                                {mediaType === 'tv' ? 'TV' : 'Anime'}
+                              </span>
+                            )}
+                            <span className="text-xs text-slate-400">{loc.releaseYear}</span>
+                          </div>
                         </div>
                         <div className="text-xs text-slate-600 truncate mt-0.5">
                           <span className="font-medium text-slate-700">{loc.realSpot}</span> ·{' '}
@@ -202,7 +250,7 @@ export const SearchBox = memo(function SearchBox({
 
           {suggestions.length === 0 && !showGlobalSearchAction && (
             <div className="px-4 py-5 text-center text-sm text-slate-500">
-              Keep typing to search FilmAtlas…
+              Keep typing to search CinephileAtlas…
             </div>
           )}
 

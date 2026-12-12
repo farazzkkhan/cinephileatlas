@@ -1,115 +1,74 @@
-# FilmAtlas Implementation Plan
+# CinephileAtlas Implementation Plan (v2 — Mobile Travel Companion)
 
 ## 1. Overview
-FilmAtlas is a full-screen (`100vw x 100vh`), Google Maps–style interactive web application for exploring real-world movie filming locations around the globe, highlighting where productions actually shot versus where their stories are set.
+CinephileAtlas (`cinephileatlas.com`) is a full-screen (`100vw x 100vh`), mobile-first, Google Maps–style web application for exploring 1,500+ real-world movie, TV show, and anime filming locations worldwide. This upgrade preserves all existing map, Street View, "Movie vs. Real Life" slider, Wikidata/TMDB lookup, and "+ Add Location" proof upload features while adding travel-ready discovery, personal passport tracking, walking tours, trailers, and a live camera shot-recreation overlay.
 
 ---
 
-## 2. Folder Structure
+## 2. Schema Updates (`src/types/location.ts`)
+Extend `FilmingLocation` with backward-compatible fields:
+- `mediaType?: 'movie' | 'tv' | 'anime'` (defaults to `'movie'`)
+- `accessStatus?: 'public' | 'ticketed' | 'private_exterior'` (defaults to `'public'`)
+- `visitorTip?: string` (practical traveler guidance)
+- `youtubeTrailerUrl?: string` (optional direct trailer link)
+
+New filter & tour types:
+- `MediaFilter`: `'All' | 'Movies' | 'TV Shows' | 'Anime'`
+- `EraFilter`: `'All Eras' | '70s' | '80s' | '90s' | '2000s' | '2010s' | '2020s'`
+- `PassportFilter`: `'all' | 'visited' | 'bucketList'`
+- `ActiveTour`: `{ id: string; title: string; subtitle: string; stops: FilmingLocation[]; totalDistanceKm: number }`
+
+---
+
+## 3. Folder & Component Architecture
 
 ```text
-FilmAtlas/
-├── .env.example                  # Template for VITE_GOOGLE_MAPS_API_KEY & VITE_TMDB_API_KEY
-├── .gitignore
-├── index.html                    # Mobile-ready viewport meta tags, title, manifest link
-├── package.json
-├── public/
-│   ├── manifest.webmanifest      # PWA/mobile web app manifest
-│   └── favicon.svg               # FilmAtlas pin/reel vector icon
-├── src/
-│   ├── main.tsx                  # React root entry point
-│   ├── App.tsx                   # Top-level app orchestration & APIProvider wrapper
-│   ├── index.css                 # Tailwind CSS import + custom scrollbar/sheet styles
-│   ├── types/
-│   │   └── location.ts           # TypeScript interfaces for FilmingLocation, FilterType, etc.
-│   ├── data/
-│   │   └── filmingLocations.json # 24+ global filming locations across 6 continents
-│   ├── services/
-│   │   ├── locationsService.ts   # Data access abstraction (JSON seed today, Firestore-ready)
-│   │   └── tmdbService.ts        # Optional TMDB movie poster fetcher with in-memory cache
-│   ├── hooks/
-│   │   └── useLocations.ts       # React hook for loading, filtering, and searching locations
-│   └── components/
-│       ├── SetupBanner.tsx       # Clean dismissible banner when VITE_GOOGLE_MAPS_API_KEY is missing
-│       ├── GlobeMap.tsx          # Full-screen Google Map, MarkerClusterer, camera fly-to, fallback globe
-│       ├── SearchBox.tsx         # Floating Google Maps–style search bar with autocomplete
-│       ├── FilterChips.tsx       # Quick filter pills (All, Shot ≠ Set, Action, Sci-Fi, Drama)
-│       ├── MapControls.tsx       # Bottom-right Reset Globe View, Map Type toggle, and Zoom +/-
-│       ├── DetailDrawer.tsx      # Responsive container: desktop left slide-out + mobile bottom sheet
-│       ├── StreetViewEmbed.tsx   # Embedded interactive Google Street View panorama + fallback
-│       └── MoviePosterCard.tsx   # TMDB poster with stylized fallback card
-├── tailwind.config.js / vite.config.ts
-└── tsconfig.json
+src/
+├── types/
+│   └── location.ts                  # Extended schema, mediaType, accessStatus, filters, tours
+├── data/
+│   └── filmingLocations.json        # 1,500+ movies + curated TV/Anime spots + visitorTips
+├── utils/
+│   ├── geoUtils.ts                  # Haversine distance, km/mi formatting, nearest-neighbor tour routing
+│   └── imageCompression.ts          # Proof screenshot compression
+├── services/
+│   ├── locationsService.ts          # Normalized JSON repository (Firestore-ready) + filter predicates
+│   ├── userProgressService.ts       # Visited & Bucket List persistence (localStorage, Firebase-ready)
+│   ├── tmdbService.ts               # Posters, stills (/images), synopsis, ratings, trailers (/videos)
+│   ├── wikidataService.ts           # Live global Wikidata lookup
+│   └── submissionsService.ts        # Firebase Firestore/Storage + local IndexedDB fallback
+├── hooks/
+│   └── useLocations.ts              # Unified seed + dynamic + community locations, filtering, siblings
+└── components/
+    ├── CinephileAtlasLogo.tsx   # Crimson pin + cinema reel SVG logo & wordmark
+    ├── SearchBox.tsx                # Floating search bar + compact mobile "Filters" trigger
+    ├── FilterChips.tsx              # Desktop horizontal filter strip (Media Type, Era, Genre, Shot ≠ Set)
+    ├── FilterSheet.tsx              # Mobile bottom/modal filter sheet keeping 80%+ map open
+    ├── GlobeMap.tsx                 # Color-coded pins (Red/Blue/Purple), Visited/Bucket badges, pulsing user dot, dashed tour polyline & numbered stops
+    ├── MapControls.tsx              # Bottom-right thumb-friendly (44x44+) controls: Near Me, Surprise Me, Reset, Map Style, Zoom +/-
+    ├── PassportDrawer.tsx           # Floating "Passport" trigger + drawer for Visited/Bucket List & filters
+    ├── NearMeSheet.tsx              # "Nearest Filming Spots" sheet sorted by distance
+    ├── TourBar.tsx                  # Floating walking tour bar + Google Maps multi-stop export + top-city launcher
+    ├── DetailDrawer.tsx             # Responsive drawer/bottom sheet: Access Status card, Passport toggles, Movie vs Real slider, Recreate Shot, Trailer, Tours, Street View
+    ├── MovieVsRealSlider.tsx        # Split-screen & side-by-side photo comparison
+    ├── RecreateShotModal.tsx        # Full-screen live camera + ghost movie still overlay + collage capture/share
+    ├── TrailerModal.tsx             # Embedded YouTube trailer player / TMDB trailer lookup
+    ├── StreetViewEmbed.tsx          # Interactive Street View panorama (kept intact)
+    └── AddLocationModal.tsx         # Public submission form + mediaType, accessStatus, visitorTip & mandatory proof upload
 ```
 
 ---
 
-## 3. Components & Responsibilities
-
-### `App.tsx`
-- Reads `VITE_GOOGLE_MAPS_API_KEY` from `import.meta.env`.
-- Wraps the map experience in `@vis.gl/react-google-maps` `APIProvider` when the key is present (or renders an interactive dark-atlas preview + `SetupBanner` if missing, so search/filtering/drawer inspection still works).
-- Coordinates selected location, active filter chip, search query, map type (`hybrid` vs. `roadmap`), and camera target state.
-
-### `GlobeMap.tsx`
-- Renders a full-viewport (`100vw x 100vh`) Google Map initialized at globe/world zoom (`center: { lat: 22, lng: 12 }`, `zoom: 2.3`, `mapTypeId: 'hybrid'`, `disableDefaultUI: true`).
-- Uses `@googlemaps/markerclusterer` (`MarkerClusterer`) with custom red Google Maps–style SVG pins and clean numbered cluster badges so dense hubs (London, NYC, Chicago, Paris) cluster when zoomed out and split as the user zooms in.
-- Smoothly pans and zooms (`panTo` + zoom) to a location when selected via click, search autocomplete, or "Other Locations in This Movie".
-
-### `SearchBox.tsx`
-- Floating top-left Google Maps–style search input featuring the **FilmAtlas** icon/wordmark.
-- Supports instant autocomplete matching across:
-  - `movieTitle` (e.g., *Spider-Man: Brand New Day*)
-  - `realCity` / `realCountry` / `realSpot` (e.g., *London*)
-  - `movieSetting` (e.g., *New York*)
-- Supports keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`, `Escape`) and clear button.
-
-### `FilterChips.tsx`
-- Floating pill filters positioned cleanly beside the search bar on desktop and horizontally scrollable underneath on mobile:
-  - `All`
-  - `Shot ≠ Set`
-  - `Action`
-  - `Sci-Fi`
-  - `Drama`
-
-### `MapControls.tsx`
-- Floating bottom-right controls:
-  - **Reset Globe View** button (returns to world zoom & clears focus)
-  - **Map Type Toggle** (`Satellite` / `Map`) switching between `hybrid` and `roadmap`
-  - **Zoom In (`+`) / Zoom Out (`-`)** buttons
-
-### `DetailDrawer.tsx` + `StreetViewEmbed.tsx` + `MoviePosterCard.tsx`
-- **Desktop (`>= 768px`)**: Sleek left slide-out panel (`400px` wide) docked cleanly beneath the floating top-left search bar.
-- **Mobile (`< 768px`)**: Smooth bottom sheet with expand/collapse handle and touch-friendly controls.
-- **Contents**:
-  - `MoviePosterCard`: Fetches movie poster from TMDB (`VITE_TMDB_API_KEY`) or renders a stylized cinema poster card fallback.
-  - Header with movie title, release year, and genre pills.
-  - **"Shot Here vs. Set Here" Comparison Card**: Contrasts `Shot in` (real spot, city, country) vs. `Set in` (in-movie story setting), highlighting stand-in locations.
-  - **Scene Note**: 2–3 sentence description of the exact scene filmed there.
-  - **Tabs (`Overview` / `Street View`)**: Embeds an interactive `google.maps.StreetViewPanorama` at `(lat, lng)` (with graceful imagery-unavailable handling) plus a direct **Open in Google Maps** external link.
-  - **Other Locations in This Movie**: Clickable cards for sibling filming pins in the same movie to jump scene-to-scene.
+## 4. Mobile-First Layout Strategy
+- **Safe Areas & Viewport:** Use `env(safe-area-inset-top)` and `env(safe-area-inset-bottom)` across floating bars, controls, and bottom sheets; enforce `overflow-x-hidden`.
+- **Clean Mobile Top Bar (`< 768px`):** Search bar sits cleanly at top with a single compact **"Filters"** button (showing an active filter count badge) opening `FilterSheet.tsx`, keeping ≥80% of the viewport open map.
+- **Thumb-Friendly Controls (`>= 44x44px`):** Stack `Near Me`, `Surprise Me`, `Passport`, `Tours`, and `+ Add` in ergonomic bottom corners/edges with `min-w-[44px] min-h-[44px]` tap targets.
+- **Native-Style Bottom Sheet:** `DetailDrawer.tsx` supports touch drag-to-expand/collapse on mobile, smooth transitions, and clean scrolling.
 
 ---
 
-## 4. Data Flow
-
-```text
-src/data/filmingLocations.json
-        │
-        ▼
-src/services/locationsService.ts   ◄── Swappable repository interface (JSON now → Firestore later)
-        │
-        ▼
-src/hooks/useLocations.ts          ◄── Loads locations, applies filter chip & search query
-        │
-        ├──► GlobeMap.tsx          ◄── Renders filtered pins via MarkerClusterer; click selects pin
-        ├──► SearchBox.tsx         ◄── Instant autocomplete; selection flies camera + selects pin
-        ├──► FilterChips.tsx       ◄── Updates active filter chip
-        └──► DetailDrawer.tsx      ◄── Displays selected pin, sibling movie pins, Street View & TMDB poster
-```
-
-1. On mount, `useLocations` calls `locationsService.getLocations()`.
-2. `FilterChips` narrows the active dataset by `All`, `Shot ≠ Set` (`shotDiffersFromSet === true`), or genre (`Action`, `Sci-Fi`, `Drama`), dynamically updating the clustered pins on `GlobeMap`.
-3. Typing in `SearchBox` queries `locationsService.searchLocations` (or filters in-memory index) across movie title, real city/spot, and story setting.
-4. Selecting a marker or search suggestion sets `selectedLocation`, triggering `GlobeMap` to fly the camera to `(lat, lng)` at street/landmark zoom (`zoom: 16`) and opening `DetailDrawer`.
-5. Inside `DetailDrawer`, `tmdbService` optionally resolves the poster URL (cached per `movieTitle + releaseYear`), `StreetViewEmbed` initializes `StreetViewPanorama` on tab switch, and `locationsService.getRelatedLocations` populates "Other Locations in This Movie".
+## 5. Data Flow
+1. `useLocations` loads seed locations (normalized with `mediaType`, `accessStatus`, `visitorTip`) + community submissions, and applies active `MediaFilter`, `EraFilter`, `FilterChip` (Genre / `Shot ≠ Set`), and `PassportFilter`.
+2. `userProgressService` manages `visitedIds` and `bucketListIds` in `localStorage`, updating pin badges on `GlobeMap` and progress counts in `PassportDrawer` and `DetailDrawer`.
+3. Selecting **City Walking Tour** (or a top-city quick tour) runs nearest-neighbor routing in `geoUtils.ts`, renders numbered pins + dashed polyline on `GlobeMap`, and opens `TourBar` with Google Maps multi-stop walking export.
+4. `DetailDrawer` integrates TMDB `/videos` for `TrailerModal`, Street View Static/Wikimedia + TMDB stills for `MovieVsRealSlider`, live `getUserMedia` + canvas collage export for `RecreateShotModal`, and preserves `StreetViewEmbed` untouched.

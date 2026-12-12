@@ -1,5 +1,11 @@
 import seedLocations from '../data/filmingLocations.json';
-import type { FilmingLocation, FilterChip } from '../types/location';
+import type {
+  EraFilter,
+  FilmingLocation,
+  FilterChip,
+  MediaFilter,
+  PassportFilter,
+} from '../types/location';
 
 /**
  * Repository interface designed so the data source can be swapped
@@ -11,12 +17,64 @@ export interface LocationsRepository {
   search(query: string, filter: FilterChip): Promise<FilmingLocation[]>;
 }
 
-const normalizedSeed: FilmingLocation[] = seedLocations as FilmingLocation[];
+export function normalizeLocation(loc: FilmingLocation): FilmingLocation {
+  return {
+    ...loc,
+    mediaType: loc.mediaType ?? 'movie',
+    accessStatus: loc.accessStatus ?? 'public',
+  };
+}
+
+const normalizedSeed: FilmingLocation[] = (seedLocations as FilmingLocation[]).map(
+  normalizeLocation
+);
 
 export function matchesFilter(location: FilmingLocation, filter: FilterChip): boolean {
   if (filter === 'All') return true;
   if (filter === 'Shot ≠ Set') return Boolean(location.shotDiffersFromSet || location.isStandIn);
   return location.genres.includes(filter);
+}
+
+export function matchesMediaFilter(location: FilmingLocation, mediaFilter: MediaFilter): boolean {
+  if (mediaFilter === 'All') return true;
+  const type = location.mediaType ?? 'movie';
+  if (mediaFilter === 'Movies') return type === 'movie';
+  if (mediaFilter === 'TV Shows') return type === 'tv';
+  if (mediaFilter === 'Anime') return type === 'anime';
+  return true;
+}
+
+export function matchesEraFilter(location: FilmingLocation, eraFilter: EraFilter): boolean {
+  if (eraFilter === 'All Eras') return true;
+  const y = location.releaseYear;
+  switch (eraFilter) {
+    case '70s':
+      return y >= 1970 && y <= 1979;
+    case '80s':
+      return y >= 1980 && y <= 1989;
+    case '90s':
+      return y >= 1990 && y <= 1999;
+    case '2000s':
+      return y >= 2000 && y <= 2009;
+    case '2010s':
+      return y >= 2010 && y <= 2019;
+    case '2020s':
+      return y >= 2020 && y <= 2029;
+    default:
+      return true;
+  }
+}
+
+export function matchesPassportFilter(
+  location: FilmingLocation,
+  passportFilter: PassportFilter,
+  visitedSet: Set<string>,
+  bucketListSet: Set<string>
+): boolean {
+  if (passportFilter === 'all') return true;
+  if (passportFilter === 'visited') return visitedSet.has(location.id);
+  if (passportFilter === 'bucketList') return bucketListSet.has(location.id);
+  return true;
 }
 
 export function matchesQuery(location: FilmingLocation, rawQuery: string): boolean {
