@@ -10,19 +10,16 @@ import {
   Columns2,
   Copy,
   Edit3,
-  Film,
   Flame,
-  Gamepad2,
   Loader2,
   MapPin,
   Share2,
-  Sparkles,
-  Tv,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { normalizeImageUrl } from '../services/posterService';
 import {
   fetchPublicExplorerProfile,
   respondToFriendRequest,
@@ -39,6 +36,7 @@ import {
 } from '../utils/gamification';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 import { AvatarPicker, CinemaAvatar } from './CinemaAvatar';
+import { MediaPoster } from './MediaPoster';
 
 interface UserProfilePageProps {
   username: string | null;
@@ -64,9 +62,7 @@ function VisualLocationCard({
   googleMapsApiKey?: string;
   onClick: () => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
   const style = getMediaPinStyle(location.mediaType);
-  const mediaType = style.mediaType;
 
   const streetViewFallback = googleMapsApiKey
     ? `https://maps.googleapis.com/maps/api/streetview?size=640x400&location=${location.lat},${location.lng}&return_error_code=true&key=${encodeURIComponent(
@@ -74,53 +70,31 @@ function VisualLocationCard({
       )}`
     : null;
 
-  const photoUrl = !imgFailed
-    ? location.proofImageUrl ||
-      location.sceneStillUrl ||
-      location.tmdbBackdropUrl ||
-      location.realLifePhotoUrl ||
-      streetViewFallback
-    : null;
-
-  const fallbackIcon =
-    mediaType === 'game' ? (
-      <Gamepad2 className="w-7 h-7 opacity-40" />
-    ) : mediaType === 'tv' ? (
-      <Tv className="w-7 h-7 opacity-40" />
-    ) : mediaType === 'anime' ? (
-      <Sparkles className="w-7 h-7 opacity-40" />
-    ) : (
-      <Film className="w-7 h-7 opacity-40" />
-    );
-
   return (
     <button
       type="button"
       onClick={onClick}
       className="group relative w-full text-left rounded-2xl overflow-hidden border border-white/10 hover:border-white/20 bg-zinc-900/90 transition-all duration-200 hover:-translate-y-0.5 shadow-lg cursor-pointer"
     >
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-zinc-950">
-        {photoUrl ? (
-          <img
-            src={photoUrl}
-            alt={`${location.movieTitle} — ${location.realSpot}`}
-            loading="lazy"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
-        ) : (
-          <div
-            style={{
-              background: `linear-gradient(135deg, ${style.fill}38 0%, #09090b 85%)`,
-            }}
-            className="w-full h-full flex items-center justify-center text-white"
-          >
-            {fallbackIcon}
-          </div>
-        )}
-
+      <MediaPoster
+        title={location.movieTitle}
+        mediaType={location.mediaType}
+        releaseYear={location.releaseYear}
+        genre={location.genres[0]}
+        proofImageUrl={location.proofImageUrl}
+        posterUrl={location.tmdbPosterUrl ?? location.wikidataImageUrl}
+        imageUrl={
+          location.sceneStillUrl ||
+          location.tmdbBackdropUrl ||
+          location.realLifePhotoUrl ||
+          streetViewFallback
+        }
+        variant="card"
+        alt={`${location.movieTitle} — ${location.realSpot}`}
+        imgClassName="group-hover:scale-105 transition-transform duration-300"
+      >
         {/* Dark bottom gradient scrim */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
 
         {/* Top-left category pill */}
         <span
@@ -152,7 +126,7 @@ function VisualLocationCard({
             </span>
           </div>
         </div>
-      </div>
+      </MediaPoster>
     </button>
   );
 }
@@ -987,9 +961,10 @@ export const UserProfilePage = memo(function UserProfilePage({
                         >
                           <div className="relative aspect-[16/10] w-full overflow-hidden">
                             <img
-                              src={entry.recreatedPhotoUrl ?? ''}
+                              src={normalizeImageUrl(entry.recreatedPhotoUrl) ?? ''}
                               alt={`${location.movieTitle} recreated shot`}
                               loading="lazy"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />

@@ -38,12 +38,13 @@ import {
   submitLocationReport,
   type ReportReason,
 } from '../services/moderationService';
+import { normalizeImageUrl, resolveMediaPoster } from '../services/posterService';
 import { fetchTmdbMovieMetadata, type TmdbMovieMetadata } from '../services/tmdbService';
 import type { FilmingLocation } from '../types/location';
 import { formatDistance, haversineDistanceKm } from '../utils/geoUtils';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 import type { PassportEntry } from '../utils/gamification';
-import { MoviePosterCard } from './MoviePosterCard';
+import { MediaPoster } from './MediaPoster';
 import { MovieVsRealSlider } from './MovieVsRealSlider';
 import { RecreateShotModal } from './RecreateShotModal';
 import { StreetViewEmbed } from './StreetViewEmbed';
@@ -135,6 +136,7 @@ export const DetailDrawer = memo(function DetailDrawer({
     rating: null,
     youtubeTrailerKey: null,
   });
+  const [resolvedSliderStill, setResolvedSliderStill] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<{
     startY: number;
@@ -192,6 +194,19 @@ export const DetailDrawer = memo(function DetailDrawer({
       }
     });
 
+    if (!location.proofImageUrl && !location.sceneStillUrl && !location.tmdbBackdropUrl) {
+      setResolvedSliderStill(null);
+      resolveMediaPoster(
+        location.movieTitle,
+        normalizeMediaType(location.mediaType),
+        location.releaseYear
+      ).then((url) => {
+        if (active) setResolvedSliderStill(url);
+      });
+    } else {
+      setResolvedSliderStill(null);
+    }
+
     return () => {
       active = false;
     };
@@ -222,13 +237,17 @@ export const DetailDrawer = memo(function DetailDrawer({
   const imdbUrl = location.imdbId ? `https://www.imdb.com/title/${location.imdbId}/` : null;
 
   const movieStillUrl =
-    location.proofImageUrl || location.sceneStillUrl || tmdbMeta.backdropUrl || null;
+    normalizeImageUrl(location.proofImageUrl) ||
+    normalizeImageUrl(location.sceneStillUrl) ||
+    normalizeImageUrl(tmdbMeta.backdropUrl) ||
+    resolvedSliderStill ||
+    null;
   const streetViewStaticUrl = googleMapsApiKey
     ? `https://maps.googleapis.com/maps/api/streetview?size=800x450&location=${location.lat},${location.lng}&return_error_code=true&key=${encodeURIComponent(
         googleMapsApiKey
       )}`
     : null;
-  const realLifeUrl = location.realLifePhotoUrl || streetViewStaticUrl;
+  const realLifeUrl = normalizeImageUrl(location.realLifePhotoUrl) || streetViewStaticUrl;
 
   const youtubeVideoId =
     extractYoutubeId(location.youtubeTrailerUrl) || tmdbMeta.youtubeTrailerKey || null;
@@ -570,10 +589,16 @@ export const DetailDrawer = memo(function DetailDrawer({
         >
           {/* Top Poster + Title Header */}
           <div className="flex items-start gap-4">
-            <MoviePosterCard
+            <MediaPoster
               key={location.id}
-              location={location}
-              tmdbPosterUrl={tmdbMeta.posterUrl}
+              title={location.movieTitle}
+              mediaType={mediaType}
+              releaseYear={location.releaseYear}
+              genre={location.genres[0]}
+              proofImageUrl={location.proofImageUrl}
+              posterUrl={tmdbMeta.posterUrl ?? location.tmdbPosterUrl}
+              imageUrl={location.wikidataImageUrl}
+              variant="poster"
             />
 
             <div className="flex-1 min-w-0">

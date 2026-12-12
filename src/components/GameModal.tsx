@@ -38,7 +38,9 @@ import {
 } from '../services/dailyChallengeService';
 import type { FilmingLocation } from '../types/location';
 import { formatDistance, haversineDistanceKm } from '../utils/geoUtils';
+import { normalizeImageUrl } from '../services/posterService';
 import { Cinema3DModalProps, CoinBurst3D, TiltCard3D } from './Cinema3DDecor';
+import { MediaPoster } from './MediaPoster';
 
 interface GameModalProps {
   isOpen: boolean;
@@ -725,17 +727,33 @@ export const GameModal = memo(function GameModal({
                     </span>
                   </div>
 
-                  {currentQuestion.imageUrl && !failedImages[currentQuestion.target.id] && (
-                    <img
-                      src={currentQuestion.imageUrl}
+                  {currentQuestion.kind === 'which_title' ? (
+                    currentQuestion.imageUrl && !failedImages[currentQuestion.target.id] && (
+                      <img
+                        src={normalizeImageUrl(currentQuestion.imageUrl) ?? currentQuestion.imageUrl}
+                        alt="Daily trivia visual clue"
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImages((prev) => ({
+                            ...prev,
+                            [currentQuestion.target.id]: true,
+                          }))
+                        }
+                        className="w-full h-36 sm:h-40 rounded-xl object-cover border border-white/10"
+                      />
+                    )
+                  ) : (
+                    <MediaPoster
+                      title={currentQuestion.clueTitle}
+                      mediaType={currentQuestion.target.mediaType}
+                      releaseYear={currentQuestion.target.releaseYear}
+                      genre={currentQuestion.target.genres[0]}
+                      proofImageUrl={currentQuestion.target.proofImageUrl}
+                      posterUrl={currentQuestion.target.tmdbPosterUrl}
+                      imageUrl={currentQuestion.imageUrl}
+                      variant="banner"
                       alt="Daily trivia visual clue"
-                      onError={() =>
-                        setFailedImages((prev) => ({
-                          ...prev,
-                          [currentQuestion.target.id]: true,
-                        }))
-                      }
-                      className="w-full h-36 sm:h-40 rounded-xl object-cover border border-white/10"
                     />
                   )}
 

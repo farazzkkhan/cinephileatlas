@@ -109,6 +109,8 @@ export function MovieVsRealSlider({
             <img
               src={movieStillUrl}
               alt={`${movieTitle} scene still`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
               onError={() => setMovieError(true)}
               className="w-full h-full object-cover"
             />
@@ -120,6 +122,8 @@ export function MovieVsRealSlider({
             <img
               src={realLifeUrl}
               alt={`${realSpot} in real life`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
               onError={() => setRealError(true)}
               className="w-full h-full object-cover"
             />
@@ -148,6 +152,8 @@ export function MovieVsRealSlider({
           <img
             src={realLifeUrl}
             alt={`${realSpot} in real life`}
+            loading="lazy"
+            referrerPolicy="no-referrer"
             draggable={false}
             onError={() => setRealError(true)}
             className="absolute inset-0 w-full h-full object-cover pointer-events-none"
@@ -157,6 +163,8 @@ export function MovieVsRealSlider({
           <img
             src={movieStillUrl}
             alt={`${movieTitle} scene still`}
+            loading="lazy"
+            referrerPolicy="no-referrer"
             draggable={false}
             onError={() => setMovieError(true)}
             style={{ clipPath: `inset(0 ${100 - sliderPercent}% 0 0)` }}
