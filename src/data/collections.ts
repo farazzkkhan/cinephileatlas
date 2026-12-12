@@ -11,6 +11,15 @@ export interface CuratedCollection {
 
 export const CURATED_COLLECTIONS: CuratedCollection[] = [
   {
+    id: 'gta6-leonida',
+    title: 'GTA 6 in Real Life',
+    subtitle: 'Miami, Florida Keys & Everglades spots inspiring Leonida and Vice City',
+    accent: 'emerald',
+    focusCenter: { lat: 25.77, lng: -80.22, zoom: 11 },
+    predicate: (loc) =>
+      loc.movieTitle.toLowerCase().includes('grand theft auto vi'),
+  },
+  {
     id: 'shot-set-illusions',
     title: 'Shot ≠ Set Illusions',
     subtitle: 'Stand-in cities pretending to be somewhere else entirely',

@@ -31,6 +31,7 @@ export interface CommunityLocationRow {
   scene_still_url?: string;
   submitted_by?: string;
   submitted_by_username?: string | null;
+  is_hidden?: boolean;
   created_at?: string;
 }
 
@@ -144,6 +145,7 @@ export function mapCommunityRowToLocation(row: CommunityLocationRow): FilmingLoc
     proofImageUrl: proofUrl || undefined,
     isCommunityPin: true,
     isCommunity: true,
+    isHidden: Boolean(row.is_hidden),
     submittedBy: row.submitted_by,
     submittedByUsername: row.submitted_by_username ?? null,
     createdAt: row.created_at,
@@ -183,6 +185,7 @@ export async function fetchCommunityLocations(): Promise<FilmingLocation[]> {
   const { data, error } = await supabase
     .from('community_locations')
     .select('*')
+    .or('is_hidden.eq.false,is_hidden.is.null')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -190,7 +193,9 @@ export async function fetchCommunityLocations(): Promise<FilmingLocation[]> {
     return [];
   }
 
-  return ((data ?? []) as CommunityLocationRow[]).map(mapCommunityRowToLocation);
+  return ((data ?? []) as CommunityLocationRow[])
+    .filter((row) => !row.is_hidden)
+    .map(mapCommunityRowToLocation);
 }
 
 export async function createCommunityLocation(
@@ -247,6 +252,22 @@ export async function createCommunityLocation(
   }
 
   return mapCommunityRowToLocation(data as CommunityLocationRow);
+}
+
+export async function hideCommunityLocation(rowId: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const cleanRowId = rowId.replace(/^community-/, '');
+  const { error } = await supabase
+    .from('community_locations')
+    .update({ is_hidden: true })
+    .eq('id', cleanRowId);
+
+  if (error) {
+    throw new Error(`Failed to hide pin: ${error.message}`);
+  }
 }
 
 export async function deleteCommunityLocation(

@@ -118,3 +118,43 @@ on conflict (id) do nothing;
 create policy "Public read access for location proofs" on storage.objects for select using (bucket_id = 'location-proofs');
 create policy "Authenticated users upload own location proofs" on storage.objects for insert with check (bucket_id = 'location-proofs' and auth.uid()::text = (storage.foldername(name))[1]);
 create policy "Users delete own location proofs" on storage.objects for delete using (bucket_id = 'location-proofs' and auth.uid()::text = (storage.foldername(name))[1]);
+
+-- Moderation & Admin Controls (added for pre-launch)
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+alter table public.community_locations add column if not exists is_hidden boolean not null default false;
+
+create policy "Admins update community locations" on public.community_locations
+  for update using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+create policy "Admins delete any community location" on public.community_locations
+  for delete using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+create table if not exists public.location_reports (
+  id uuid primary key default gen_random_uuid(),
+  location_id text not null,
+  location_title text not null,
+  is_community boolean not null default false,
+  reported_by uuid not null references public.profiles(id) on delete cascade,
+  reason text not null,
+  details text,
+  status text not null check (status in ('open', 'reviewed', 'dismissed')) default 'open',
+  created_at timestamptz not null default now(),
+  unique (location_id, reported_by)
+);
+
+alter table public.location_reports enable row level security;
+create policy "Users create own location reports" on public.location_reports
+  for insert with check (auth.uid() = reported_by);
+create policy "Admins read location reports" on public.location_reports
+  for select using (
+    auth.uid() = reported_by
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+create policy "Admins update location reports" on public.location_reports
+  for update using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );

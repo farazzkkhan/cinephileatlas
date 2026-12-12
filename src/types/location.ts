@@ -20,6 +20,7 @@ export type PassportFilter = 'all' | 'visited' | 'bucketList';
 export type MapStyleMode = 'cinema-dark' | 'classic-atlas';
 
 export type CollectionId =
+  | 'gta6-leonida'
   | 'shot-set-illusions'
   | 'anime-japan'
   | 'scifi-superhero'
@@ -59,6 +60,7 @@ export interface FilmingLocation {
   isDynamicLookup?: boolean;
   isCommunityPin?: boolean;
   isCommunity?: boolean;
+  isHidden?: boolean;
   communityRowId?: string;
   submittedBy?: string;
   submittedByUsername?: string | null;

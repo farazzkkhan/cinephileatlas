@@ -5,19 +5,25 @@ import {
   Award,
   Bookmark,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clapperboard,
   Compass,
   ExternalLink,
+  EyeOff,
   Film,
+  Flag,
   Footprints,
   Loader2,
   LocateFixed,
   Lock,
+  LogIn,
   MapPin,
   Play,
+  Share2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Star,
@@ -27,6 +33,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  REPORT_REASONS,
+  submitLocationReport,
+  type ReportReason,
+} from '../services/moderationService';
 import { fetchTmdbMovieMetadata, type TmdbMovieMetadata } from '../services/tmdbService';
 import type { FilmingLocation } from '../types/location';
 import { formatDistance, haversineDistanceKm } from '../utils/geoUtils';
@@ -58,7 +69,9 @@ interface DetailDrawerProps {
   onClose: () => void;
   onSelectLocation: (location: FilmingLocation) => void;
   onOpenProfile?: (username: string) => void;
+  onHideCommunityLocation?: (location: FilmingLocation) => Promise<void>;
   onDeleteCommunityLocation?: (location: FilmingLocation) => Promise<void>;
+  onNotify?: (title: string, subtitle?: string) => void;
 }
 
 type DrawerTab = 'overview' | 'streetview';
@@ -82,14 +95,31 @@ export const DetailDrawer = memo(function DetailDrawer({
   onClose,
   onSelectLocation,
   onOpenProfile,
+  onHideCommunityLocation,
   onDeleteCommunityLocation,
+  onNotify,
 }: DetailDrawerProps) {
-  const { user } = useAuth();
+  const { user, profile, signInWithGoogle } = useAuth();
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isCheckingGps, setIsCheckingGps] = useState(false);
+  const [spotLinkCopied, setSpotLinkCopied] = useState(false);
+
+  // Moderation & Report state
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ReportReason>('Fake / Wrong Location');
+  const [reportDetails, setReportDetails] = useState('');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // Admin & Author Delete/Hide state
+  const [adminConfirmAction, setAdminConfirmAction] = useState<'hide' | 'delete' | null>(null);
+  const [isModActionLoading, setIsModActionLoading] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isDeletingPin, setIsDeletingPin] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -119,6 +149,14 @@ export const DetailDrawer = memo(function DetailDrawer({
     setIsTrailerOpen(false);
     setIsCameraOpen(false);
     setIsCheckingGps(false);
+    setSpotLinkCopied(false);
+    setIsReportOpen(false);
+    setReportReason('Fake / Wrong Location');
+    setReportDetails('');
+    setIsSubmittingReport(false);
+    setReportFeedback(null);
+    setAdminConfirmAction(null);
+    setIsModActionLoading(false);
     setConfirmingDelete(false);
     setIsDeletingPin(false);
     setDeleteError(null);
@@ -216,6 +254,56 @@ export const DetailDrawer = memo(function DetailDrawer({
             className: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35',
             icon: <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
           };
+
+  const handleShareSpot = async () => {
+    const url = `${window.location.origin}/spot/${encodeURIComponent(location.id)}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${location.movieTitle} — CinephileAtlas`,
+          text: `Check out this real-life filming spot: ${location.realSpot}`,
+          url,
+        });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      setSpotLinkCopied(true);
+      onNotify?.('Spot link copied!', `${location.movieTitle} · ${location.realSpot}`);
+      window.setTimeout(() => setSpotLinkCopied(false), 2500);
+    } catch {
+      onNotify?.('Share Spot', url);
+    }
+  };
+
+  const handleSubmitReport = async () => {
+    if (!user || isSubmittingReport) return;
+    setIsSubmittingReport(true);
+    setReportFeedback(null);
+    try {
+      const res = await submitLocationReport({
+        locationId: location.id,
+        locationTitle: `${location.movieTitle} — ${location.realSpot}`,
+        isCommunity: Boolean(location.isCommunity || location.isCommunityPin),
+        reportedBy: user.id,
+        reason: reportReason,
+        details: reportDetails,
+      });
+      setReportFeedback({
+        kind: res.ok ? 'success' : 'error',
+        message: res.message,
+      });
+      if (res.ok) {
+        setReportDetails('');
+      }
+    } finally {
+      setIsSubmittingReport(false);
+    }
+  };
 
   const handleVerifyHere = () => {
     if (!navigator.geolocation) {
@@ -587,12 +675,12 @@ export const DetailDrawer = memo(function DetailDrawer({
             </div>
           </div>
 
-          {/* Passport Quick Toggles + Watch Trailer */}
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          {/* Passport Quick Toggles + Share Spot + Watch Trailer */}
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => onToggleVisited(location)}
-              className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 isVisited
                   ? 'bg-emerald-600 text-white border-emerald-400 shadow-xs'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
@@ -605,7 +693,7 @@ export const DetailDrawer = memo(function DetailDrawer({
             <button
               type="button"
               onClick={() => onToggleBucketList(location)}
-              className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 isBucketListed
                   ? 'bg-amber-500 text-zinc-950 border-amber-300 font-bold shadow-xs'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
@@ -615,11 +703,29 @@ export const DetailDrawer = memo(function DetailDrawer({
               <span>Bucket List</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => void handleShareSpot()}
+              className="min-h-[44px] px-2.5 rounded-xl border border-white/15 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {spotLinkCopied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-emerald-300">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Share Spot</span>
+                </>
+              )}
+            </button>
+
             {youtubeVideoId ? (
               <button
                 type="button"
                 onClick={() => setIsTrailerOpen(true)}
-                className="min-h-[44px] px-2 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-2.5 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
                 <span>Trailer</span>
@@ -629,7 +735,7 @@ export const DetailDrawer = memo(function DetailDrawer({
                 href={youtubeSearchUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-2 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-2.5 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Play className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
                 <span>Trailer</span>
@@ -925,8 +1031,104 @@ export const DetailDrawer = memo(function DetailDrawer({
                 <span>Explore Interactive Street View at This Spot</span>
               </button>
 
-              {/* Author-Only Delete Control for Community Pins */}
-              {user &&
+              {/* One-Tap Admin Controls (Only visible when profile?.is_admin === true on community pins) */}
+              {profile?.is_admin === true && (location.isCommunity || location.isCommunityPin) && (
+                <div className="mt-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      Admin Controls
+                    </span>
+                  </div>
+
+                  {deleteError && (
+                    <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                      <span>{deleteError}</span>
+                    </div>
+                  )}
+
+                  {adminConfirmAction ? (
+                    <div className="p-2.5 rounded-xl bg-zinc-950/80 border border-white/15 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-200">
+                        {adminConfirmAction === 'hide'
+                          ? 'Hide this pin from the map?'
+                          : 'Permanently delete pin & photo?'}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isModActionLoading}
+                          onClick={() => setAdminConfirmAction(null)}
+                          className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isModActionLoading}
+                          onClick={async () => {
+                            setIsModActionLoading(true);
+                            setDeleteError(null);
+                            try {
+                              if (adminConfirmAction === 'hide' && onHideCommunityLocation) {
+                                await onHideCommunityLocation(location);
+                              } else if (
+                                adminConfirmAction === 'delete' &&
+                                onDeleteCommunityLocation
+                              ) {
+                                await onDeleteCommunityLocation(location);
+                              }
+                            } catch (err) {
+                              setDeleteError(
+                                err instanceof Error ? err.message : 'Admin action failed.'
+                              );
+                            } finally {
+                              setIsModActionLoading(false);
+                              setAdminConfirmAction(null);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                            adminConfirmAction === 'hide'
+                              ? 'bg-amber-600 hover:bg-amber-500'
+                              : 'bg-rose-600 hover:bg-rose-500'
+                          }`}
+                        >
+                          {isModActionLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>Confirm</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {onHideCommunityLocation && (
+                        <button
+                          type="button"
+                          onClick={() => setAdminConfirmAction('hide')}
+                          className="min-h-[40px] px-3 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Hide Pin</span>
+                        </button>
+                      )}
+                      {onDeleteCommunityLocation && (
+                        <button
+                          type="button"
+                          onClick={() => setAdminConfirmAction('delete')}
+                          className="min-h-[40px] px-3 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Pin</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Author-Only Delete Control for Regular Community Authors */}
+              {profile?.is_admin !== true &&
+                user &&
                 location.submittedBy &&
                 user.id === location.submittedBy &&
                 onDeleteCommunityLocation && (
@@ -988,6 +1190,108 @@ export const DetailDrawer = memo(function DetailDrawer({
                     )}
                   </div>
                 )}
+
+              {/* Discreet Report Pin Flow */}
+              <div className="mt-4 pt-3 border-t border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-zinc-500">Spot looks inaccurate or broken?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsReportOpen((p) => !p);
+                      setReportFeedback(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-rose-300 hover:bg-white/5 transition-colors cursor-pointer"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>Report</span>
+                  </button>
+                </div>
+
+                {isReportOpen && (
+                  <div className="p-3.5 rounded-2xl bg-zinc-900 border border-white/15 space-y-3">
+                    {!user ? (
+                      <div className="space-y-2.5 text-center py-1">
+                        <p className="text-xs text-zinc-300">
+                          Sign in with Google to submit a location report.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void signInWithGoogle()}
+                          className="min-h-[40px] px-4 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <LogIn className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Sign in with Google</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-white">Report Filming Spot</span>
+                          <button
+                            type="button"
+                            onClick={() => setIsReportOpen(false)}
+                            className="text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {REPORT_REASONS.map((reason) => {
+                            const active = reportReason === reason;
+                            return (
+                              <button
+                                key={reason}
+                                type="button"
+                                onClick={() => setReportReason(reason)}
+                                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                                  active
+                                    ? 'bg-rose-600 text-white border-rose-400'
+                                    : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/25'
+                                }`}
+                              >
+                                {reason}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <input
+                          type="text"
+                          value={reportDetails}
+                          onChange={(e) => setReportDetails(e.target.value)}
+                          placeholder="Optional short note..."
+                          maxLength={240}
+                          className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/15 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 select-text"
+                        />
+
+                        {reportFeedback && (
+                          <div
+                            className={`p-2.5 rounded-xl border text-xs ${
+                              reportFeedback.kind === 'success'
+                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                                : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                            }`}
+                          >
+                            {reportFeedback.message}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isSubmittingReport}
+                          onClick={() => void handleSubmitReport()}
+                          className="w-full min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          {isSubmittingReport && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Submit Report</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           )}
 

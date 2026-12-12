@@ -17,6 +17,7 @@ export interface UserProfile {
   avatar_url: string | null;
   home_city: string | null;
   xp: number;
+  is_admin?: boolean;
 }
 
 interface AuthContextValue {

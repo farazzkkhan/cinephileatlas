@@ -6,6 +6,7 @@ import { CelebrationToast, type CelebrationNotice } from './components/Celebrati
 import { CollectionsDrawer } from './components/CollectionsDrawer';
 import { DetailDrawer, type MobileSheetState } from './components/DetailDrawer';
 import { FilterSheet } from './components/FilterSheet';
+import { FriendsDrawer } from './components/FriendsDrawer';
 import { GameModal } from './components/GameModal';
 import { GlobeMap } from './components/GlobeMap';
 import { LeaderboardModal } from './components/LeaderboardModal';
@@ -15,10 +16,14 @@ import { PassportDrawer } from './components/PassportDrawer';
 import { SetupBanner } from './components/SetupBanner';
 import { UsernameOnboardingModal } from './components/UsernameOnboardingModal';
 import { UserProfilePage } from './components/UserProfilePage';
+import { WelcomeToast } from './components/WelcomeToast';
 import { useAuth } from './context/AuthContext';
-import type { CuratedCollection } from './data/collections';
+import { CURATED_COLLECTIONS, type CuratedCollection } from './data/collections';
 import { useLocations } from './hooks/useLocations';
-import { deleteCommunityLocation } from './services/communityLocationsService';
+import {
+  deleteCommunityLocation,
+  hideCommunityLocation,
+} from './services/communityLocationsService';
 import {
   fetchTodayDailyAttempt,
   getTodayUtcDate,
@@ -50,6 +55,7 @@ import {
 } from './utils/gamification';
 
 const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
+const WELCOME_SEEN_KEY = 'cinephileatlas_welcome_seen';
 
 function parseProfileUsernameFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/u\/([^/?#]+)\/?$/i);
@@ -61,12 +67,32 @@ function parseProfileUsernameFromPath(pathname: string): string | null {
   }
 }
 
+function parseSpotIdFromLocation(pathname: string, search: string): string | null {
+  const match = pathname.match(/^\/spot\/([^/?#]+)\/?$/i);
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]).trim() || null;
+    } catch {
+      return match[1].trim() || null;
+    }
+  }
+  const pinParam = new URLSearchParams(search).get('pin');
+  return pinParam ? pinParam.trim() || null : null;
+}
+
 export function App() {
   const googleMapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
   const hasApiKey = googleMapsApiKey.length > 0;
 
-  const { user, profile, authError, signInWithGoogle, updateProfileLocally, clearAuthError } =
-    useAuth();
+  const {
+    user,
+    profile,
+    isLoading: isAuthLoading,
+    authError,
+    signInWithGoogle,
+    updateProfileLocally,
+    clearAuthError,
+  } = useAuth();
 
   // Discovery Filters & Collections
   const [activeFilter, setActiveFilter] = useState<FilterChip>('All');
@@ -92,6 +118,7 @@ export function App() {
   });
   const [dailyAttempt, setDailyAttempt] = useState<DailyChallengeAttempt | null>(null);
   const [isPassportOpen, setIsPassportOpen] = useState(false);
+  const [isFriendsOpen, setIsFriendsOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
   const [isGameOpen, setIsGameOpen] = useState(false);
   const [pendingFriendRequestsCount, setPendingFriendRequestsCount] = useState(0);
@@ -99,6 +126,25 @@ export function App() {
   const [profileRouteUsername, setProfileRouteUsername] = useState<string | null>(() =>
     typeof window !== 'undefined' ? parseProfileUsernameFromPath(window.location.pathname) : null
   );
+  const [pendingSpotId, setPendingSpotId] = useState<string | null>(() =>
+    typeof window !== 'undefined'
+      ? parseSpotIdFromLocation(window.location.pathname, window.location.search)
+      : null
+  );
+  const [landedOnDeepLink] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(
+      parseProfileUsernameFromPath(window.location.pathname) ||
+        parseSpotIdFromLocation(window.location.pathname, window.location.search)
+    );
+  });
+  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem(WELCOME_SEEN_KEY));
+    } catch {
+      return false;
+    }
+  });
 
   // Celebratory Toast
   const [celebration, setCelebration] = useState<CelebrationNotice | null>(null);
@@ -205,13 +251,53 @@ export function App() {
     return map;
   }, [allLocations]);
 
+  const markWelcomeSeen = useCallback(() => {
+    setWelcomeDismissed(true);
+    try {
+      localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   useEffect(() => {
     const handlePopState = () => {
       setProfileRouteUsername(parseProfileUsernameFromPath(window.location.pathname));
+      const spotId = parseSpotIdFromLocation(window.location.pathname, window.location.search);
+      if (spotId) {
+        setPendingSpotId(spotId);
+      } else {
+        setSelectedLocation(null);
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // Resolve /spot/:id or /?pin=:id deep-link once static + community pins finish loading
+  useEffect(() => {
+    if (isLocationsLoading || !pendingSpotId) return;
+
+    const bareId = pendingSpotId.replace(/^community-/, '');
+    const found = allLocations.find(
+      (l) => l.id === pendingSpotId || l.communityRowId === bareId || l.id === `community-${bareId}`
+    );
+
+    if (found) {
+      setActiveFilter('All');
+      setMediaFilter('All');
+      setEraFilter('All Eras');
+      setPassportFilter('all');
+      setActiveCollectionId(null);
+      setSelectedLocation(found);
+      setMobileSheetState('half');
+      setFlyToRequest({ location: found, nonce: Date.now() });
+    } else {
+      window.history.replaceState({}, '', '/');
+      triggerCelebration('Spot Not Found', 'That filming spot could not be found.');
+    }
+    setPendingSpotId(null);
+  }, [isLocationsLoading, pendingSpotId, allLocations, triggerCelebration]);
 
   const handleOpenProfile = useCallback((username: string) => {
     const clean = username.trim().replace(/^@+/, '');
@@ -433,11 +519,25 @@ export function App() {
     [locationMap, triggerCelebration, user]
   );
 
-  const handleSelectLocation = useCallback((location: FilmingLocation) => {
-    setSelectedLocation(location);
-    setMobileSheetState('half');
-    setFlyToRequest({ location, nonce: Date.now() });
-  }, []);
+  const handleSelectLocation = useCallback(
+    (location: FilmingLocation) => {
+      markWelcomeSeen();
+      setSelectedLocation(location);
+      setMobileSheetState('half');
+      setFlyToRequest({ location, nonce: Date.now() });
+    },
+    [markWelcomeSeen]
+  );
+
+  const handleSearchQueryChange = useCallback(
+    (val: string) => {
+      if (val.trim().length > 0) {
+        markWelcomeSeen();
+      }
+      setSearchQuery(val);
+    },
+    [markWelcomeSeen]
+  );
 
   const handleMapTouchCollapse = useCallback(() => {
     setMobileSheetState((prev) => (prev !== 'peek' ? 'peek' : prev));
@@ -501,15 +601,27 @@ export function App() {
     });
   }, []);
 
+  const clearSpotUrlIfPresent = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (
+      window.location.pathname.startsWith('/spot/') ||
+      new URLSearchParams(window.location.search).has('pin')
+    ) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
   const handleCloseDrawer = useCallback(() => {
     setSelectedLocation(null);
-  }, []);
+    clearSpotUrlIfPresent();
+  }, [clearSpotUrlIfPresent]);
 
   const handleResetGlobe = useCallback(() => {
     setSelectedLocation(null);
     setActiveTour(null);
+    clearSpotUrlIfPresent();
     setResetNonce((prev) => prev + 1);
-  }, []);
+  }, [clearSpotUrlIfPresent]);
 
   const handleToggleMapStyle = useCallback(() => {
     setMapStyle((prev) => (prev === 'cinema-dark' ? 'classic-atlas' : 'cinema-dark'));
@@ -654,8 +766,20 @@ export function App() {
       );
       removeCommunityLocation(location.id);
       setSelectedLocation((prev) => (prev?.id === location.id ? null : prev));
+      clearSpotUrlIfPresent();
     },
-    [removeCommunityLocation]
+    [removeCommunityLocation, clearSpotUrlIfPresent]
+  );
+
+  const handleHideCommunityLocation = useCallback(
+    async (location: FilmingLocation) => {
+      await hideCommunityLocation(location.communityRowId ?? location.id);
+      removeCommunityLocation(location.id);
+      setSelectedLocation((prev) => (prev?.id === location.id ? null : prev));
+      clearSpotUrlIfPresent();
+      triggerCelebration('Pin Hidden', `${location.movieTitle} removed from public map`);
+    },
+    [removeCommunityLocation, clearSpotUrlIfPresent, triggerCelebration]
   );
 
   const siblingLocations = useMemo(
@@ -722,7 +846,7 @@ export function App() {
       {/* Unified 4-Corner Non-Overlapping HUD */}
       <MapHUD
         searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
+        onSearchQueryChange={handleSearchQueryChange}
         searchSuggestions={searchSuggestions}
         onSelectLocation={handleSelectLocation}
         onSearchGlobalDatabase={handleSearchGlobalDatabase}
@@ -736,6 +860,7 @@ export function App() {
         pendingFriendRequestsCount={pendingFriendRequestsCount}
         onSignInWithGoogle={() => void signInWithGoogle()}
         onOpenPassport={() => setIsPassportOpen(true)}
+        onOpenFriends={() => setIsFriendsOpen(true)}
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         onOpenGame={() => setIsGameOpen(true)}
         isDailyCompletedToday={Boolean(dailyAttempt)}
@@ -842,6 +967,16 @@ export function App() {
         onSelectLocation={handleSelectLocation}
         onCompareFriend={(data) => setCompareFriend(data)}
         onOpenProfile={handleOpenProfile}
+        onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
+        onFriendRequestsCountChange={setPendingFriendRequestsCount}
+      />
+
+      {/* Dedicated Instant Friends Drawer */}
+      <FriendsDrawer
+        isOpen={isFriendsOpen}
+        onClose={() => setIsFriendsOpen(false)}
+        onOpenProfile={handleOpenProfile}
+        onCompareFriend={(data) => setCompareFriend(data)}
         onFriendRequestsCountChange={setPendingFriendRequestsCount}
       />
 
@@ -875,13 +1010,46 @@ export function App() {
         onClose={handleCloseDrawer}
         onSelectLocation={handleSelectLocation}
         onOpenProfile={handleOpenProfile}
+        onHideCommunityLocation={handleHideCommunityLocation}
         onDeleteCommunityLocation={handleDeleteCommunityLocation}
+        onNotify={(title, subtitle) => triggerCelebration(title, subtitle ?? '')}
+      />
+
+      {/* First-10-Seconds Guest Welcome Toast */}
+      <WelcomeToast
+        visible={
+          !isAuthLoading &&
+          !user &&
+          !welcomeDismissed &&
+          !landedOnDeepLink &&
+          !selectedLocation &&
+          !profileRouteUsername &&
+          !isGameOpen &&
+          !isPassportOpen &&
+          !isFriendsOpen &&
+          !isAddModalOpen &&
+          !isFiltersOpen &&
+          !isCollectionsOpen &&
+          !isLeaderboardOpen &&
+          !isNearMeOpen
+        }
+        onTryDailyChallenge={() => {
+          markWelcomeSeen();
+          setIsGameOpen(true);
+        }}
+        onExploreGta6={() => {
+          markWelcomeSeen();
+          const gta6Col = CURATED_COLLECTIONS.find((c) => c.id === 'gta6-leonida') ?? null;
+          handleSelectCollection(gta6Col);
+        }}
+        onDismiss={markWelcomeSeen}
       />
 
       {/* Shareable Public Explorer Profile Page (/u/:username) */}
       <UserProfilePage
         username={profileRouteUsername}
         allLocations={allLocations}
+        googleMapsApiKey={googleMapsApiKey}
         onClose={handleCloseProfile}
         onSelectLocation={handleSelectLocation}
         onCompareFriend={(data) => setCompareFriend(data)}
@@ -907,6 +1075,7 @@ export function App() {
         !profileRouteUsername &&
         !isAddModalOpen &&
         !isPassportOpen &&
+        !isFriendsOpen &&
         !isNearMeOpen &&
         !isLeaderboardOpen &&
         !isGameOpen &&

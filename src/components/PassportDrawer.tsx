@@ -8,12 +8,14 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  EyeOff,
   Loader2,
   LogIn,
   LogOut,
   MapPin,
   Search,
   Share2,
+  ShieldAlert,
   Trash2,
   UserPlus,
   Users,
@@ -21,6 +23,12 @@ import {
 } from 'lucide-react';
 import { useAuth, type UserProfile } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import {
+  fetchOpenLocationReports,
+  hideReportedCommunityPin,
+  resolveLocationReport,
+  type LocationReportRow,
+} from '../services/moderationService';
 import {
   fetchFriendComparisonData,
   fetchFriendshipsState,
@@ -54,6 +62,7 @@ interface PassportDrawerProps {
   onSelectLocation: (location: FilmingLocation) => void;
   onCompareFriend: (data: FriendComparisonData) => void;
   onOpenProfile: (username: string) => void;
+  onCommunityPinHidden?: (locationId: string) => void;
   onFriendRequestsCountChange: (count: number) => void;
 }
 
@@ -73,6 +82,7 @@ export const PassportDrawer = memo(function PassportDrawer({
   onSelectLocation,
   onCompareFriend,
   onOpenProfile,
+  onCommunityPinHidden,
   onFriendRequestsCountChange,
 }: PassportDrawerProps) {
   const {
@@ -103,6 +113,12 @@ export const PassportDrawer = memo(function PassportDrawer({
   );
   const [isLoadingFriendCard, setIsLoadingFriendCard] = useState(false);
 
+  // Admin Moderation Queue state
+  const [openReports, setOpenReports] = useState<LocationReportRow[]>([]);
+  const [isLoadingReports, setIsLoadingReports] = useState(false);
+  const [modQueueExpanded, setModQueueExpanded] = useState(true);
+  const [processingReportId, setProcessingReportId] = useState<string | null>(null);
+
   const loadFriends = useCallback(async () => {
     if (!user || !isSupabaseReady) {
       onFriendRequestsCountChange(0);
@@ -118,6 +134,24 @@ export const PassportDrawer = memo(function PassportDrawer({
   useEffect(() => {
     void loadFriends();
   }, [loadFriends, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || profile?.is_admin !== true) {
+      return;
+    }
+    let active = true;
+    setIsLoadingReports(true);
+    fetchOpenLocationReports()
+      .then((rows) => {
+        if (active) setOpenReports(rows);
+      })
+      .finally(() => {
+        if (active) setIsLoadingReports(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, profile?.is_admin]);
 
   const locationMap = useMemo(() => {
     const map = new Map<string, FilmingLocation>();
@@ -429,6 +463,120 @@ export const PassportDrawer = memo(function PassportDrawer({
             })}
           </div>
         </div>
+
+        {/* Admin Moderation Queue (Visible ONLY when profile?.is_admin === true) */}
+        {profile?.is_admin === true && (
+          <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-400/25 space-y-2">
+            <button
+              type="button"
+              onClick={() => setModQueueExpanded((p) => !p)}
+              className="w-full flex items-center justify-between text-xs font-bold text-amber-300 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4" />
+                <span>Moderation Queue ({openReports.length})</span>
+              </span>
+              <span className="text-[11px] font-mono text-amber-200/80">
+                {modQueueExpanded ? 'Hide' : 'Show'}
+              </span>
+            </button>
+
+            {modQueueExpanded && (
+              <div className="max-h-48 overflow-y-auto atlas-scroll space-y-2 pr-0.5">
+                {isLoadingReports ? (
+                  <div className="py-3 text-center text-xs text-zinc-400">
+                    Loading open reports…
+                  </div>
+                ) : openReports.length === 0 ? (
+                  <div className="py-2 text-xs text-zinc-400">
+                    No open reports in the queue.
+                  </div>
+                ) : (
+                  openReports.map((rep) => {
+                    const matchedLoc =
+                      locationMap.get(rep.location_id) ??
+                      locationMap.get(`community-${rep.location_id}`);
+                    const busy = processingReportId === rep.id;
+
+                    return (
+                      <div
+                        key={rep.id}
+                        className="p-2.5 rounded-xl bg-zinc-950/85 border border-white/15 space-y-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {rep.location_title}
+                          </div>
+                          <div className="text-[11px] text-amber-300 font-semibold">
+                            {rep.reason}
+                          </div>
+                          {rep.details && (
+                            <p className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">
+                              {rep.details}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {matchedLoc && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                onSelectLocation(matchedLoc);
+                                onClose();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Compass className="w-3 h-3 text-blue-400" />
+                              <span>Inspect Pin</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setProcessingReportId(rep.id);
+                              try {
+                                await resolveLocationReport(rep.id, 'dismissed');
+                                setOpenReports((prev) => prev.filter((r) => r.id !== rep.id));
+                              } finally {
+                                setProcessingReportId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                          {(rep.is_community || rep.location_id.startsWith('community-')) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setProcessingReportId(rep.id);
+                                try {
+                                  await hideReportedCommunityPin(rep);
+                                  onCommunityPinHidden?.(rep.location_id);
+                                  setOpenReports((prev) => prev.filter((r) => r.id !== rep.id));
+                                } finally {
+                                  setProcessingReportId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <EyeOff className="w-3 h-3" />
+                              <span>Hide Pin</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Map Filter Quick Toggle */}
         <div className="px-5 py-2.5 bg-zinc-900/60 border-b border-white/10">

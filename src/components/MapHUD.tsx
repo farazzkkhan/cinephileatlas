@@ -18,6 +18,7 @@ import {
   Stamp,
   Sun,
   Trophy,
+  Users,
   X,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
@@ -48,6 +49,7 @@ interface MapHUDProps {
   pendingFriendRequestsCount: number;
   onSignInWithGoogle: () => void;
   onOpenPassport: () => void;
+  onOpenFriends: () => void;
   onOpenLeaderboard: () => void;
   onOpenGame: () => void;
   isDailyCompletedToday: boolean;
@@ -92,6 +94,7 @@ export const MapHUD = memo(function MapHUD({
   pendingFriendRequestsCount,
   onSignInWithGoogle,
   onOpenPassport,
+  onOpenFriends,
   onOpenLeaderboard,
   onOpenGame,
   isDailyCompletedToday,
@@ -233,6 +236,21 @@ export const MapHUD = memo(function MapHUD({
 
           <button
             type="button"
+            onClick={onOpenFriends}
+            aria-label="Open Friends"
+            className="relative shrink-0 h-9 px-3 rounded-full bg-zinc-950/85 backdrop-blur-xl border border-white/15 text-zinc-100 shadow-lg flex items-center gap-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-blue-400" />
+            <span>Friends</span>
+            {pendingFriendRequestsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono leading-none">
+                {pendingFriendRequestsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenFilters}
             aria-label="Open discovery filters"
             className={`shrink-0 h-9 px-3 rounded-full backdrop-blur-xl border shadow-lg flex items-center gap-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer ${
@@ -296,6 +314,22 @@ export const MapHUD = memo(function MapHUD({
                 <Flame className="w-4 h-4 fill-amber-100 text-amber-100" />
                 <span>Daily Challenge</span>
               </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenFriends}
+            title="Cinephile Friends"
+            aria-label="Open Cinephile Friends"
+            className="hidden md:flex relative h-11 px-3 lg:px-3.5 rounded-full bg-zinc-950/85 backdrop-blur-xl hover:bg-zinc-900 border border-white/15 text-zinc-100 shadow-2xl items-center justify-center gap-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-blue-400" />
+            <span className="hidden lg:inline">Friends</span>
+            {pendingFriendRequestsCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-extrabold flex items-center justify-center border border-zinc-950 -mr-0.5">
+                {pendingFriendRequestsCount}
+              </span>
             )}
           </button>
 

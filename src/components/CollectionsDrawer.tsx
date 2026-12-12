@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { Clapperboard, Film, Layers, Sparkles, X } from 'lucide-react';
+import { Clapperboard, Film, Gamepad2, Layers, Sparkles, X } from 'lucide-react';
 import { CURATED_COLLECTIONS, type CuratedCollection } from '../data/collections';
 import type { CollectionId, FilmingLocation } from '../types/location';
 
@@ -90,8 +90,16 @@ export const CollectionsDrawer = memo(function CollectionsDrawer({
                 }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <span className="mt-0.5 shrink-0 w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-400/25 flex items-center justify-center">
-                    {col.id === 'shot-set-illusions' ? (
+                  <span
+                    className={`mt-0.5 shrink-0 w-9 h-9 rounded-xl border flex items-center justify-center ${
+                      col.id === 'gta6-leonida'
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-400/25'
+                        : 'bg-amber-500/15 text-amber-400 border-amber-400/25'
+                    }`}
+                  >
+                    {col.id === 'gta6-leonida' ? (
+                      <Gamepad2 className="w-4 h-4" />
+                    ) : col.id === 'shot-set-illusions' ? (
                       <Sparkles className="w-4 h-4" />
                     ) : col.id === 'anime-japan' ? (
                       <Clapperboard className="w-4 h-4" />

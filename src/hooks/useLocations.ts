@@ -95,9 +95,29 @@ export function useLocations({
         { event: 'INSERT', schema: 'public', table: 'community_locations' },
         (payload) => {
           const row = payload.new as CommunityLocationRow | null;
-          if (!row?.id) return;
+          if (!row?.id || row.is_hidden) return;
           const mapped = mapCommunityRowToLocation(row);
           setCommunityLocations((prev) => [mapped, ...prev.filter((l) => l.id !== mapped.id)]);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'community_locations' },
+        (payload) => {
+          const row = payload.new as CommunityLocationRow | null;
+          if (!row?.id) return;
+          const rawId = String(row.id);
+          const prefixed = rawId.startsWith('community-') ? rawId : `community-${rawId}`;
+          if (row.is_hidden) {
+            setCommunityLocations((prev) =>
+              prev.filter(
+                (l) => l.id !== rawId && l.id !== prefixed && l.communityRowId !== rawId
+              )
+            );
+          } else {
+            const mapped = mapCommunityRowToLocation(row);
+            setCommunityLocations((prev) => [mapped, ...prev.filter((l) => l.id !== mapped.id)]);
+          }
         }
       )
       .on(
