@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Film } from 'lucide-react';
+import { Film, Gamepad2 } from 'lucide-react';
 import type { FilmingLocation } from '../types/location';
+import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 
 interface MoviePosterCardProps {
   location: FilmingLocation;
@@ -34,15 +35,22 @@ export function MoviePosterCard({ location, tmdbPosterUrl }: MoviePosterCardProp
     );
   }
 
+  const mediaType = normalizeMediaType(location.mediaType);
+  const accentColor = location.posterAccent || getMediaPinStyle(mediaType).fill;
+
   return (
     <div
       style={{
-        background: `linear-gradient(145deg, ${location.posterAccent} 0%, #0f172a 100%)`,
+        background: `linear-gradient(145deg, ${accentColor} 0%, #0f172a 100%)`,
       }}
       className="shrink-0 w-24 h-36 rounded-xl overflow-hidden shadow-md border border-white/15 p-2.5 flex flex-col justify-between text-white relative"
     >
       <div className="flex items-center justify-between text-white/75">
-        <Film className="w-4 h-4" />
+        {mediaType === 'game' ? (
+          <Gamepad2 className="w-4 h-4" />
+        ) : (
+          <Film className="w-4 h-4" />
+        )}
         <span className="text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-black/30">
           {location.releaseYear}
         </span>

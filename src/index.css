@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: 'Outfit', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   html,
   body,
@@ -9,12 +15,24 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-      sans-serif;
+    background-color: #09090b;
+    color: #f4f4f5;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
   }
 }
 
-/* Smooth subtle scrollbars for drawer content */
+/* Sleek Midnight Cinema scrollbars */
 .atlas-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -25,19 +43,148 @@
 }
 
 .atlas-scroll::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(161, 161, 170, 0.25);
   border-radius: 9999px;
 }
 
 .atlas-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+  background: rgba(161, 161, 170, 0.45);
 }
 
-/* Hide scrollbar for mobile filter strip while retaining touch swipe */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Tactile 35mm film-strip perforation accent */
+.film-perforated-top {
+  background-image: radial-gradient(circle, rgba(9, 9, 11, 0.92) 3.5px, transparent 4px);
+  background-size: 16px 12px;
+  background-position: 4px center;
+  background-repeat: repeat-x;
+}
+
+/* Stamp thud & gold sparkle micro-animations */
+@keyframes stampThud {
+  0% {
+    opacity: 0;
+    transform: scale(1.65) rotate(-10deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.95) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes goldPulseGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 14px rgba(245, 158, 11, 0.35), 0 0 28px rgba(225, 29, 72, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(245, 158, 11, 0.6), 0 0 40px rgba(225, 29, 72, 0.35);
+  }
+}
+
+.animate-stamp-thud {
+  animation: stampThud 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-cinema-glow {
+  animation: goldPulseGlow 2.8s ease-in-out infinite;
+}
+
+/* Lightweight GPU-accelerated CSS 3D floating cinema props */
+@keyframes float3DClapper {
+  0%,
+  100% {
+    transform: perspective(1000px) rotateX(12deg) rotateY(-18deg) rotateZ(-6deg) translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: perspective(1000px) rotateX(18deg) rotateY(-10deg) rotateZ(-2deg) translate3d(0, -12px, 14px);
+  }
+}
+
+@keyframes float3DTicket {
+  0%,
+  100% {
+    transform: perspective(1000px) rotateX(-10deg) rotateY(16deg) rotateZ(7deg) translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: perspective(1000px) rotateX(-16deg) rotateY(-12deg) rotateZ(3deg) translate3d(0, -10px, 12px);
+  }
+}
+
+@keyframes float3DReel {
+  0%,
+  100% {
+    transform: perspective(1000px) rotateX(14deg) rotateY(18deg) translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: perspective(1000px) rotateX(8deg) rotateY(26deg) translate3d(0, -14px, 16px);
+  }
+}
+
+@keyframes spinSlow3D {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes coinBurst3D {
+  0% {
+    opacity: 0;
+    transform: perspective(800px) translateY(16px) rotateY(0deg) scale(0.5);
+  }
+  50% {
+    opacity: 1;
+    transform: perspective(800px) translateY(-8px) rotateY(360deg) scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(800px) translateY(0px) rotateY(720deg) scale(1);
+  }
+}
+
+.animate-float-clapper {
+  animation: float3DClapper 5.4s ease-in-out infinite;
+}
+
+.animate-float-ticket {
+  animation: float3DTicket 6.2s ease-in-out infinite;
+}
+
+.animate-float-reel {
+  animation: float3DReel 5.8s ease-in-out infinite;
+}
+
+.animate-spin-reel {
+  animation: spinSlow3D 14s linear infinite;
+  transform-origin: center;
+}
+
+.animate-coin-burst {
+  animation: coinBurst3D 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-clapper,
+  .animate-float-ticket,
+  .animate-float-reel,
+  .animate-spin-reel,
+  .animate-coin-burst,
+  .animate-cinema-glow,
+  .animate-stamp-thud {
+    animation: none !important;
+  }
 }

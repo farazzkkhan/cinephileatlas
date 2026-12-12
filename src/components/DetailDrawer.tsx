@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
+  Award,
   Bookmark,
   Camera,
   CheckCircle2,
@@ -11,6 +13,8 @@ import {
   ExternalLink,
   Film,
   Footprints,
+  Loader2,
+  LocateFixed,
   Lock,
   MapPin,
   Play,
@@ -18,54 +22,82 @@ import {
   Sparkles,
   Star,
   Ticket,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { fetchTmdbMovieMetadata, type TmdbMovieMetadata } from '../services/tmdbService';
 import type { FilmingLocation } from '../types/location';
+import { formatDistance, haversineDistanceKm } from '../utils/geoUtils';
+import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
+import type { PassportEntry } from '../utils/gamification';
 import { MoviePosterCard } from './MoviePosterCard';
 import { MovieVsRealSlider } from './MovieVsRealSlider';
 import { RecreateShotModal } from './RecreateShotModal';
 import { StreetViewEmbed } from './StreetViewEmbed';
 import { extractYoutubeId, TrailerModal } from './TrailerModal';
 
+export type MobileSheetState = 'peek' | 'half' | 'full';
+
 interface DetailDrawerProps {
   location: FilmingLocation | null;
+  mobileSheetState: MobileSheetState;
+  onMobileSheetStateChange: (state: MobileSheetState) => void;
   siblingLocations: FilmingLocation[];
   cityLocationCount: number;
   hasApiKey: boolean;
   googleMapsApiKey: string;
-  isVisited: boolean;
-  isBucketListed: boolean;
-  onToggleVisited: (id: string) => void;
-  onToggleBucketList: (id: string) => void;
+  passportEntry?: PassportEntry;
+  onToggleVisited: (location: FilmingLocation) => void;
+  onToggleBucketList: (location: FilmingLocation) => void;
+  onGpsVerifyLocation: (location: FilmingLocation) => void;
+  onSaveRecreatedShot: (location: FilmingLocation, thumbnailDataUrl: string) => Promise<void>;
   onStartCityTour: (city: string, startStop: FilmingLocation) => void;
   onStartTitleTour: (title: string, startStop: FilmingLocation) => void;
   onClose: () => void;
   onSelectLocation: (location: FilmingLocation) => void;
+  onOpenProfile?: (username: string) => void;
+  onDeleteCommunityLocation?: (location: FilmingLocation) => Promise<void>;
 }
 
 type DrawerTab = 'overview' | 'streetview';
+const GPS_VERIFY_RADIUS_METERS = 250;
 
 export const DetailDrawer = memo(function DetailDrawer({
   location,
+  mobileSheetState,
+  onMobileSheetStateChange,
   siblingLocations,
   cityLocationCount,
   hasApiKey,
   googleMapsApiKey,
-  isVisited,
-  isBucketListed,
+  passportEntry,
   onToggleVisited,
   onToggleBucketList,
+  onGpsVerifyLocation,
+  onSaveRecreatedShot,
   onStartCityTour,
   onStartTitleTour,
   onClose,
   onSelectLocation,
+  onOpenProfile,
+  onDeleteCommunityLocation,
 }: DetailDrawerProps) {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
-  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isCheckingGps, setIsCheckingGps] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeletingPin, setIsDeletingPin] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [gpsFeedback, setGpsFeedback] = useState<{
+    kind: 'success' | 'far' | 'error';
+    message: string;
+  } | null>(null);
+
   const [tmdbMeta, setTmdbMeta] = useState<TmdbMovieMetadata>({
     posterUrl: null,
     backdropUrl: null,
@@ -74,13 +106,23 @@ export const DetailDrawer = memo(function DetailDrawer({
     youtubeTrailerKey: null,
   });
   const scrollBodyRef = useRef<HTMLDivElement>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const dragSessionRef = useRef<{
+    startY: number;
+    startHeight: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressPeekTapRef = useRef(false);
 
   useEffect(() => {
     setActiveTab('overview');
-    setMobileExpanded(false);
+    setDragHeightPx(null);
     setIsTrailerOpen(false);
     setIsCameraOpen(false);
+    setIsCheckingGps(false);
+    setConfirmingDelete(false);
+    setIsDeletingPin(false);
+    setDeleteError(null);
+    setGpsFeedback(null);
     scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [location?.id]);
 
@@ -128,12 +170,21 @@ export const DetailDrawer = memo(function DetailDrawer({
 
   if (!location) return null;
 
-  const mediaType = location.mediaType ?? 'movie';
+  const isVisited = Boolean(passportEntry?.isVisited);
+  const isBucketListed = Boolean(passportEntry?.isBucketList);
+  const isGpsVerified = Boolean(passportEntry?.gpsVerified);
+  const recreatedPhotoUrl = passportEntry?.recreatedPhotoUrl ?? null;
+
+  const mediaType = normalizeMediaType(location.mediaType);
+  const pinStyle = getMediaPinStyle(mediaType);
+  const isGame = mediaType === 'game';
+  const storyLocationName = location.fictionalLocation || location.movieSetting;
   const accessStatus = location.accessStatus ?? 'public';
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
   const imdbUrl = location.imdbId ? `https://www.imdb.com/title/${location.imdbId}/` : null;
 
-  const movieStillUrl = location.sceneStillUrl || tmdbMeta.backdropUrl || null;
+  const movieStillUrl =
+    location.proofImageUrl || location.sceneStillUrl || tmdbMeta.backdropUrl || null;
   const streetViewStaticUrl = googleMapsApiKey
     ? `https://maps.googleapis.com/maps/api/streetview?size=800x450&location=${location.lat},${location.lng}&return_error_code=true&key=${encodeURIComponent(
         googleMapsApiKey
@@ -151,83 +202,283 @@ export const DetailDrawer = memo(function DetailDrawer({
     accessStatus === 'ticketed'
       ? {
           label: 'Ticket Required',
-          className: 'bg-amber-50 text-amber-800 border-amber-200',
-          icon: <Ticket className="w-3.5 h-3.5 text-amber-600 shrink-0" />,
+          className: 'bg-amber-500/15 text-amber-200 border-amber-400/35',
+          icon: <Ticket className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
         }
       : accessStatus === 'private_exterior'
         ? {
             label: 'Private Property – View from Street',
-            className: 'bg-red-50 text-red-800 border-red-200',
-            icon: <Lock className="w-3.5 h-3.5 text-red-600 shrink-0" />,
+            className: 'bg-rose-500/15 text-rose-200 border-rose-400/35',
+            icon: <Lock className="w-3.5 h-3.5 text-rose-400 shrink-0" />,
           }
         : {
             label: 'Public Access',
-            className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-            icon: <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />,
+            className: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35',
+            icon: <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
           };
 
+  const handleVerifyHere = () => {
+    if (!navigator.geolocation) {
+      setGpsFeedback({
+        kind: 'error',
+        message: 'Geolocation is not supported in this browser.',
+      });
+      return;
+    }
+
+    setIsCheckingGps(true);
+    setGpsFeedback(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsCheckingGps(false);
+        const distKm = haversineDistanceKm(
+          { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          { lat: location.lat, lng: location.lng }
+        );
+        const distMeters = distKm * 1000;
+
+        if (distMeters <= GPS_VERIFY_RADIUS_METERS) {
+          onGpsVerifyLocation(location);
+          setGpsFeedback({
+            kind: 'success',
+            message: `GPS Verified! (${Math.round(distMeters)} m away) — Gold Stamp + 50 XP earned.`,
+          });
+        } else {
+          setGpsFeedback({
+            kind: 'far',
+            message: `You are ${formatDistance(distKm)} away. Stand within 250 m for a GPS-Verified stamp (+50 XP), or log a standard visit (+10 XP).`,
+          });
+        }
+      },
+      (err) => {
+        setIsCheckingGps(false);
+        setGpsFeedback({
+          kind: 'error',
+          message:
+            err.code === err.PERMISSION_DENIED
+              ? 'Location permission denied. Enable GPS access to verify on location.'
+              : 'Could not read your GPS coordinates. Please try again.',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+  };
+
+  const getStateHeightPx = (state: MobileSheetState): number => {
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 700;
+    if (state === 'peek') return 76;
+    if (state === 'full') return Math.round(vh * 0.88);
+    return Math.round(vh * 0.45);
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+    const startY = e.touches[0]?.clientY;
+    if (startY === undefined) return;
+    dragSessionRef.current = {
+      startY,
+      startHeight: getStateHeightPx(mobileSheetState),
+      moved: false,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const session = dragSessionRef.current;
+    const currentY = e.touches[0]?.clientY;
+    if (!session || currentY === undefined) return;
+    const deltaUp = session.startY - currentY;
+    if (Math.abs(deltaUp) > 6) {
+      session.moved = true;
+    }
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 700;
+    const clamped = Math.max(40, Math.min(Math.round(vh * 0.9), session.startHeight + deltaUp));
+    setDragHeightPx(clamped);
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartYRef.current === null) return;
-    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
-    const delta = touchStartYRef.current - endY;
-    if (delta > 40) setMobileExpanded(true);
-    else if (delta < -40) setMobileExpanded(false);
-    touchStartYRef.current = null;
+    const session = dragSessionRef.current;
+    dragSessionRef.current = null;
+    if (!session) return;
+
+    const endY = e.changedTouches[0]?.clientY ?? session.startY;
+    const deltaUp = session.startY - endY;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 700;
+    const finalHeight = session.startHeight + deltaUp;
+
+    setDragHeightPx(null);
+
+    if (session.moved) {
+      suppressPeekTapRef.current = true;
+      window.setTimeout(() => {
+        suppressPeekTapRef.current = false;
+      }, 150);
+    } else {
+      return;
+    }
+
+    // Flick gesture detection
+    if (deltaUp > 32) {
+      if (mobileSheetState === 'peek') {
+        onMobileSheetStateChange(deltaUp > 180 ? 'full' : 'half');
+      } else {
+        onMobileSheetStateChange('full');
+      }
+      return;
+    }
+
+    if (deltaUp < -32) {
+      if (mobileSheetState === 'full') {
+        onMobileSheetStateChange(deltaUp < -220 ? 'peek' : 'half');
+      } else if (mobileSheetState === 'half') {
+        onMobileSheetStateChange('peek');
+      } else {
+        onClose();
+      }
+      return;
+    }
+
+    // Snap by final height if released gently
+    if (finalHeight < 56) {
+      onClose();
+    } else if (finalHeight < vh * 0.28) {
+      onMobileSheetStateChange('peek');
+    } else if (finalHeight < vh * 0.66) {
+      onMobileSheetStateChange('half');
+    } else {
+      onMobileSheetStateChange('full');
+    }
   };
+
+  const isPeekView = mobileSheetState === 'peek' && (dragHeightPx === null || dragHeightPx < 105);
+  const mobileHeightClass =
+    mobileSheetState === 'peek'
+      ? 'h-[calc(76px+env(safe-area-inset-bottom))]'
+      : mobileSheetState === 'full'
+        ? 'h-[88vh]'
+        : 'h-[45vh]';
 
   return (
     <>
       <aside
         aria-label={`${location.movieTitle} filming details`}
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-        className={`fixed z-40 md:z-30 bg-white shadow-[0_-8px_30px_rgba(0,0,0,0.28)] md:shadow-[4px_0_24px_rgba(0,0,0,0.2)] flex flex-col pointer-events-auto transition-all duration-300 ease-out overflow-x-hidden
-          inset-x-0 bottom-0 rounded-t-3xl ${mobileExpanded ? 'max-h-[88vh]' : 'max-h-[62vh]'}
-          md:inset-x-auto md:top-0 md:left-0 md:bottom-0 md:w-[420px] md:max-h-none md:rounded-none md:pt-[74px] md:border-r md:border-slate-200/90`}
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          ...(dragHeightPx !== null
+            ? { height: `calc(${dragHeightPx}px + env(safe-area-inset-bottom))` }
+            : {}),
+        }}
+        className={`fixed z-40 md:z-30 bg-zinc-950/92 backdrop-blur-xl text-zinc-100 shadow-2xl border border-white/15 flex flex-col pointer-events-auto overflow-hidden
+          ${dragHeightPx !== null ? 'transition-none' : 'transition-[height,transform] duration-300 ease-out'}
+          inset-x-0 bottom-0 rounded-t-3xl ${dragHeightPx === null ? mobileHeightClass : ''}
+          md:h-auto md:inset-x-auto md:top-[72px] md:left-4 md:bottom-4 md:w-[408px] md:max-h-none md:rounded-3xl`}
       >
-        {/* Mobile Bottom Sheet Drag/Swipe Handle */}
-        <div
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          className="md:hidden flex items-center justify-between px-4 pt-2.5 pb-1 shrink-0"
-        >
-          <span className="w-11" />
-          <button
-            type="button"
-            onClick={() => setMobileExpanded((prev) => !prev)}
-            aria-label={mobileExpanded ? 'Collapse sheet' : 'Expand sheet'}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-1 px-6 cursor-pointer"
+        {/* Mobile Bottom Sheet Header / Peek Bar */}
+        {isPeekView ? (
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={`Expand ${location.movieTitle} details`}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onClick={() => {
+              if (suppressPeekTapRef.current) return;
+              onMobileSheetStateChange('half');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onMobileSheetStateChange('half');
+              }
+            }}
+            className="md:hidden h-[76px] px-4 flex flex-col justify-center shrink-0 cursor-pointer touch-none select-none"
           >
-            <span className="w-10 h-1 rounded-full bg-slate-300" />
-            <span className="text-[10px] font-medium text-slate-400 flex items-center gap-0.5">
-              {mobileExpanded ? (
-                <>
-                  Collapse <ChevronDown className="w-3 h-3" />
-                </>
-              ) : (
-                <>
-                  Expand <ChevronUp className="w-3 h-3" />
-                </>
-              )}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close location drawer"
-            className="w-11 h-11 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+            <span className="w-9 h-1 rounded-full bg-white/30 mx-auto mb-2" />
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span
+                  style={{ backgroundColor: pinStyle.fill }}
+                  className="w-3 h-3 rounded-full shrink-0 border border-white/40"
+                />
+                <span className="text-sm font-bold text-white truncate">
+                  {location.movieTitle}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="w-8 h-8 rounded-full text-zinc-300 flex items-center justify-center">
+                  <ChevronUp className="w-4 h-4" />
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose();
+                  }}
+                  aria-label="Close location drawer"
+                  className="w-9 h-9 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className="md:hidden flex items-center justify-between px-4 pt-2 pb-1 shrink-0 touch-none select-none border-b border-white/5"
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() =>
+                onMobileSheetStateChange(mobileSheetState === 'full' ? 'half' : 'peek')
+              }
+              aria-label="Collapse sheet"
+              className="w-10 h-10 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            >
+              <ChevronDown className="w-5 h-5" />
+            </button>
 
-        {/* Scrollable Drawer Content */}
+            <button
+              type="button"
+              onClick={() =>
+                onMobileSheetStateChange(mobileSheetState === 'full' ? 'half' : 'full')
+              }
+              aria-label={mobileSheetState === 'full' ? 'Snap to half sheet' : 'Expand to full sheet'}
+              className="min-h-[40px] flex flex-col items-center justify-center gap-1 px-6 cursor-pointer"
+            >
+              <span className="w-10 h-1 rounded-full bg-white/30" />
+              <span className="text-[10px] font-medium text-zinc-400 flex items-center gap-0.5">
+                {mobileSheetState === 'full' ? (
+                  <>
+                    Half view <ChevronDown className="w-3 h-3" />
+                  </>
+                ) : (
+                  <>
+                    Full details <ChevronUp className="w-3 h-3" />
+                  </>
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close location drawer"
+              className="w-10 h-10 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Drawer Content (Hidden on mobile when in peek bar) */}
         <div
           ref={scrollBodyRef}
-          className="flex-1 overflow-y-auto overflow-x-hidden atlas-scroll px-5 pb-6 md:pt-2"
+          className={`${
+            isPeekView ? 'hidden md:block' : 'block'
+          } flex-1 overflow-y-auto overscroll-contain overflow-x-hidden atlas-scroll px-5 pb-6 pt-3 md:pt-5`}
         >
           {/* Top Poster + Title Header */}
           <div className="flex items-start gap-4">
@@ -239,28 +490,28 @@ export const DetailDrawer = memo(function DetailDrawer({
 
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-2">
-                <h2 className="text-lg font-bold text-slate-900 leading-snug">
+                <h2 className="text-lg font-bold text-white leading-snug">
                   {location.movieTitle}
                 </h2>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close location drawer"
-                  className="hidden md:flex shrink-0 w-9 h-9 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 items-center justify-center transition-colors cursor-pointer"
+                  className="hidden md:flex shrink-0 w-9 h-9 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-mono text-zinc-400">
                 <span>{location.releaseYear}</span>
                 <span>•</span>
-                <span>{location.continent}</span>
+                <span className="font-sans">{location.continent}</span>
                 {tmdbMeta.rating && (
                   <>
                     <span>•</span>
-                    <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                       {tmdbMeta.rating}
                     </span>
                   </>
@@ -270,46 +521,65 @@ export const DetailDrawer = memo(function DetailDrawer({
                     href={imdbUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-1.5 py-0.5 rounded bg-amber-300/90 text-slate-950 font-bold text-[10px] hover:bg-amber-400 transition-colors"
+                    className="px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950 font-extrabold text-[10px] hover:bg-amber-300 transition-colors"
                   >
                     IMDb
                   </a>
                 )}
               </div>
 
-              {/* Media Type + Genre + Community Badges */}
+              {/* Media Type + Genre + Community + GPS Stamp Badges */}
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                     mediaType === 'tv'
-                      ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                      ? 'bg-blue-500/20 text-blue-300 border-blue-400/35'
                       : mediaType === 'anime'
-                        ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                        : 'bg-red-50 text-red-700 border border-red-200'
+                        ? 'bg-purple-500/20 text-purple-300 border-purple-400/35'
+                        : mediaType === 'game'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+                          : 'bg-rose-500/20 text-rose-300 border-rose-400/35'
                   }`}
                 >
-                  {mediaType === 'tv' ? 'TV Show' : mediaType === 'anime' ? 'Anime' : 'Movie'}
+                  {pinStyle.label}
                 </span>
 
-                {location.isCommunityPin && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
-                    <Users className="w-3 h-3 text-emerald-600" />
-                    Community Pin
+                {isGpsVerified && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                    <Award className="w-3 h-3 text-amber-400" />
+                    GPS Verified
                   </span>
                 )}
+
+                {(location.isCommunityPin || location.isCommunity) &&
+                  (location.submittedByUsername ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile?.(location.submittedByUsername!)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/35 cursor-pointer transition-colors"
+                    >
+                      <Users className="w-3 h-3 text-emerald-400" />
+                      <span>Added by @{location.submittedByUsername}</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/35">
+                      <Users className="w-3 h-3 text-emerald-400" />
+                      Community Pin
+                    </span>
+                  ))}
 
                 {location.genres.map((genre) => (
                   <span
                     key={genre}
-                    className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70"
+                    className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-zinc-200 border border-white/10"
                   >
                     {genre}
                   </span>
                 ))}
 
                 {location.shotDiffersFromSet && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
-                    <Sparkles className="w-3 h-3 text-amber-600" />
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                    <Sparkles className="w-3 h-3 text-amber-400" />
                     Shot ≠ Set
                   </span>
                 )}
@@ -321,24 +591,24 @@ export const DetailDrawer = memo(function DetailDrawer({
           <div className="mt-4 grid grid-cols-3 gap-2">
             <button
               type="button"
-              onClick={() => onToggleVisited(location.id)}
-              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              onClick={() => onToggleVisited(location)}
+              className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 isVisited
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  ? 'bg-emerald-600 text-white border-emerald-400 shadow-xs'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{isVisited ? 'Visited' : 'Visited'}</span>
+              <span>{isVisited ? 'Visited' : 'Visited (+10)'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => onToggleBucketList(location.id)}
-              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              onClick={() => onToggleBucketList(location)}
+              className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 isBucketListed
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  ? 'bg-amber-500 text-zinc-950 border-amber-300 font-bold shadow-xs'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
               }`}
             >
               <Bookmark className="w-4 h-4 shrink-0" />
@@ -349,9 +619,9 @@ export const DetailDrawer = memo(function DetailDrawer({
               <button
                 type="button"
                 onClick={() => setIsTrailerOpen(true)}
-                className="min-h-[44px] px-2.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-2 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Play className="w-4 h-4 fill-red-600 text-red-600 shrink-0" />
+                <Play className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
                 <span>Trailer</span>
               </button>
             ) : (
@@ -359,13 +629,84 @@ export const DetailDrawer = memo(function DetailDrawer({
                 href={youtubeSearchUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-2.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-2 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
               >
-                <Play className="w-4 h-4 fill-red-600 text-red-600 shrink-0" />
+                <Play className="w-4 h-4 fill-rose-500 text-rose-500 shrink-0" />
                 <span>Trailer</span>
               </a>
             )}
           </div>
+
+          {/* GPS-Verify Stamp Button (+50 XP) */}
+          <div className="mt-2">
+            {isGpsVerified ? (
+              <div className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center justify-center gap-2">
+                <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>GPS-Verified Stamp Earned (+50 XP)</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleVerifyHere}
+                disabled={isCheckingGps}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                {isCheckingGps ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                ) : (
+                  <LocateFixed className="w-4 h-4 text-amber-400" />
+                )}
+                <span>
+                  {isCheckingGps ? 'Checking GPS Distance…' : 'Verify Here (GPS · +50 XP)'}
+                </span>
+              </button>
+            )}
+
+            {gpsFeedback && (
+              <div
+                className={`mt-2 p-3 rounded-xl border text-xs leading-relaxed ${
+                  gpsFeedback.kind === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                    : gpsFeedback.kind === 'far'
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                      : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p>{gpsFeedback.message}</p>
+                    {gpsFeedback.kind === 'far' && !isVisited && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleVisited(location)}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-white text-zinc-950 text-[11px] font-bold cursor-pointer"
+                      >
+                        Log Standard Visit (+10 XP)
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {recreatedPhotoUrl && (
+            <div className="mt-3 p-2.5 rounded-xl bg-zinc-900 border border-white/10 flex items-center gap-3">
+              <img
+                src={recreatedPhotoUrl}
+                alt="Your recreated shot"
+                className="w-16 h-11 rounded-lg object-cover border border-white/15 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Recreated Shot Saved (+100 XP)</span>
+                </div>
+                <div className="text-[11px] text-zinc-400">Logged in your Film Passport</div>
+              </div>
+            </div>
+          )}
 
           {/* Visitor Tips & Access Status Card */}
           <div className={`mt-4 rounded-2xl border p-3.5 ${accessBadge.className}`}>
@@ -381,15 +722,15 @@ export const DetailDrawer = memo(function DetailDrawer({
           </div>
 
           {/* Overview / Street View Tabs + Open in Google Maps (Kept Intact) */}
-          <div className="mt-4 flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <div className="mt-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="inline-flex rounded-xl bg-zinc-900 p-1 border border-white/10">
               <button
                 type="button"
                 onClick={() => setActiveTab('overview')}
                 className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === 'overview'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-zinc-950 shadow-xs'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Overview
@@ -399,11 +740,11 @@ export const DetailDrawer = memo(function DetailDrawer({
                 onClick={() => setActiveTab('streetview')}
                 className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === 'streetview'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-zinc-950 shadow-xs'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Compass className="w-3.5 h-3.5 text-blue-600" />
+                <Compass className="w-3.5 h-3.5 text-blue-500" />
                 Street View
               </button>
             </div>
@@ -412,7 +753,7 @@ export const DetailDrawer = memo(function DetailDrawer({
               href={googleMapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors shrink-0"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-xs transition-colors shrink-0"
             >
               <span>Open in Maps</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -427,84 +768,92 @@ export const DetailDrawer = memo(function DetailDrawer({
                 lng={location.lng}
                 placeLabel={`${location.realSpot}, ${location.realCity}`}
               />
-              <div className="text-xs text-slate-500 flex items-center justify-between px-1">
+              <div className="text-xs text-zinc-400 flex items-center justify-between px-1">
                 <span>{location.realSpot}</span>
-                <span className="font-mono text-[11px] text-slate-400">
+                <span className="font-mono text-[11px] text-zinc-500">
                   {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
                 </span>
               </div>
             </div>
           ) : (
             <>
-              {/* Interactive Movie vs. Real Life Photo Comparison Slider */}
+              {/* Interactive Movie/In-Game vs. Real Life Photo Comparison Slider */}
               <MovieVsRealSlider
                 movieStillUrl={movieStillUrl}
                 realLifeUrl={realLifeUrl}
                 movieTitle={location.movieTitle}
                 realSpot={location.realSpot}
+                mediaType={mediaType}
               />
 
               {/* Recreate the Shot Camera Overlay Button */}
               <button
                 type="button"
                 onClick={() => setIsCameraOpen(true)}
-                className="mt-3 w-full min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                className="mt-3 w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
               >
-                <Camera className="w-4 h-4 text-red-400" />
-                <span>Recreate the Shot (Camera Overlay)</span>
+                <Camera className="w-4 h-4" />
+                <span>Recreate the Shot (+100 XP)</span>
               </button>
 
-              {/* Shot Here vs. Set Here Comparison Card */}
-              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/90 overflow-hidden">
-                <div className="px-3.5 py-2 bg-slate-100/90 border-b border-slate-200/80 flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                    Shot Here vs. Set Here
+              {/* Shot Here / Real World vs. Set Here / In-Game Name Comparison Card */}
+              <div className="mt-4 rounded-2xl border border-white/10 bg-zinc-900/75 overflow-hidden">
+                <div className="px-3.5 py-2 bg-white/5 border-b border-white/10 flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    {isGame ? 'In-Game vs. Real Life' : 'Shot Here vs. Set Here'}
                   </span>
                   <span
                     className={`text-[11px] font-semibold ${
-                      location.shotDiffersFromSet ? 'text-amber-700' : 'text-emerald-700'
+                      location.shotDiffersFromSet ? 'text-amber-300' : 'text-emerald-400'
                     }`}
                   >
-                    {location.shotDiffersFromSet ? 'Stand-In Location' : 'Shot on Location'}
+                    {location.shotDiffersFromSet
+                      ? isGame
+                        ? 'Inspired Stand-In'
+                        : 'Stand-In Location'
+                      : isGame
+                        ? '1:1 Real Landmark'
+                        : 'Shot on Location'}
                   </span>
                 </div>
 
                 <div className="p-3.5 space-y-3">
-                  {/* Real Filming Location */}
                   <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 shrink-0 w-7 h-7 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
+                    <span
+                      style={{ backgroundColor: `${pinStyle.fill}33`, color: pinStyle.fill }}
+                      className="mt-0.5 shrink-0 w-7 h-7 rounded-lg flex items-center justify-center"
+                    >
                       <MapPin className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        Shot In (Real World)
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                        {isGame ? 'Real-World Inspiration' : 'Shot In (Real World)'}
                       </div>
-                      <div className="text-sm font-semibold text-slate-900 leading-snug">
+                      <div className="text-sm font-semibold text-white leading-snug">
                         {location.realSpot}
                       </div>
-                      <div className="text-xs text-slate-600">
+                      <div className="text-xs text-zinc-400">
                         {location.realCity}, {location.realCountry}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 pl-2 text-slate-300">
-                    <div className="h-px flex-1 bg-slate-200" />
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 rotate-90" />
-                    <div className="h-px flex-1 bg-slate-200" />
+                  <div className="flex items-center gap-2 pl-2 text-zinc-600">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <ArrowRight className="w-3.5 h-3.5 text-zinc-500 rotate-90" />
+                    <div className="h-px flex-1 bg-white/10" />
                   </div>
 
-                  {/* In-Movie Setting */}
                   <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 shrink-0 w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                    <span className="mt-0.5 shrink-0 w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center">
                       <Film className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        Set In (Story World)
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                        {isGame ? 'In-Game Name' : 'Set In (Story World)'}
                       </div>
-                      <div className="text-sm font-semibold text-slate-900 leading-snug">
-                        {location.movieSetting}
+                      <div className="text-sm font-semibold text-white leading-snug">
+                        {storyLocationName}
                       </div>
                     </div>
                   </div>
@@ -518,9 +867,9 @@ export const DetailDrawer = memo(function DetailDrawer({
                     <button
                       type="button"
                       onClick={() => onStartCityTour(location.realCity, location)}
-                      className="w-full min-h-[44px] px-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full min-h-[44px] px-4 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-400/35 text-blue-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
-                      <Footprints className="w-4 h-4 text-blue-600" />
+                      <Footprints className="w-4 h-4 text-blue-400" />
                       <span>Walk {location.realCity} Filming Tour ({cityLocationCount} spots)</span>
                     </button>
                   )}
@@ -529,9 +878,9 @@ export const DetailDrawer = memo(function DetailDrawer({
                     <button
                       type="button"
                       onClick={() => onStartTitleTour(location.movieTitle, location)}
-                      className="w-full min-h-[44px] px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full min-h-[44px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
-                      <Footprints className="w-4 h-4 text-slate-600" />
+                      <Footprints className="w-4 h-4 text-zinc-400" />
                       <span>
                         Tour All Locations in This Title ({siblingLocations.length + 1} stops)
                       </span>
@@ -542,25 +891,25 @@ export const DetailDrawer = memo(function DetailDrawer({
 
               {/* Scene Note */}
               <div className="mt-4">
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                  <Clapperboard className="w-3.5 h-3.5 text-red-600" />
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  <Clapperboard className="w-3.5 h-3.5 text-rose-500" />
                   <span>Scene Note</span>
                 </div>
-                <p className="text-sm text-slate-700 leading-relaxed select-text">
+                <p className="text-sm text-zinc-300 leading-relaxed select-text">
                   {location.sceneNote}
                 </p>
-                <div className="mt-2 text-[11px] font-mono text-slate-400">
+                <div className="mt-2 text-[11px] font-mono text-zinc-500">
                   GPS: {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
                 </div>
               </div>
 
               {/* TMDB Synopsis when available */}
               {tmdbMeta.overview && (
-                <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <div className="mt-4 p-3 rounded-xl bg-zinc-900/75 border border-white/10">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
                     Synopsis (TMDB)
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed line-clamp-4 select-text">
+                  <p className="text-xs text-zinc-300 leading-relaxed line-clamp-4 select-text">
                     {tmdbMeta.overview}
                   </p>
                 </div>
@@ -570,51 +919,120 @@ export const DetailDrawer = memo(function DetailDrawer({
               <button
                 type="button"
                 onClick={() => setActiveTab('streetview')}
-                className="mt-4 w-full min-h-[44px] py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="mt-4 w-full min-h-[44px] py-2.5 px-4 rounded-xl border border-white/10 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <Compass className="w-4 h-4 text-blue-600" />
+                <Compass className="w-4 h-4 text-blue-400" />
                 <span>Explore Interactive Street View at This Spot</span>
               </button>
+
+              {/* Author-Only Delete Control for Community Pins */}
+              {user &&
+                location.submittedBy &&
+                user.id === location.submittedBy &&
+                onDeleteCommunityLocation && (
+                  <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
+                    {deleteError && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                        <span>{deleteError}</span>
+                      </div>
+                    )}
+                    {confirmingDelete ? (
+                      <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-rose-200">
+                          Delete this pin permanently?
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isDeletingPin}
+                            onClick={() => setConfirmingDelete(false)}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeletingPin}
+                            onClick={async () => {
+                              setIsDeletingPin(true);
+                              setDeleteError(null);
+                              try {
+                                await onDeleteCommunityLocation(location);
+                              } catch (err) {
+                                setDeleteError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not delete pin.'
+                                );
+                              } finally {
+                                setIsDeletingPin(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {isDeletingPin && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>Confirm Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(true)}
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Pin</span>
+                      </button>
+                    )}
+                  </div>
+                )}
             </>
           )}
 
           {/* Other Locations in This Title */}
           {siblingLocations.length > 0 && (
-            <div className="mt-6 pt-4 border-t border-slate-200">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
+            <div className="mt-6 pt-4 border-t border-white/10">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2.5">
                 Other Locations in This Title ({siblingLocations.length})
               </h3>
               <div className="space-y-2">
-                {siblingLocations.map((sibling) => (
-                  <button
-                    key={sibling.id}
-                    type="button"
-                    onClick={() => onSelectLocation(sibling)}
-                    className="w-full text-left p-3 rounded-xl border border-slate-200/90 hover:border-red-300 hover:bg-red-50/40 transition-all flex items-center justify-between gap-3 group cursor-pointer"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="mt-0.5 shrink-0 w-6 h-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
-                        <MapPin className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate group-hover:text-red-700">
-                          {sibling.realSpot}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {sibling.realCity}, {sibling.realCountry}
+                {siblingLocations.map((sibling) => {
+                  const sibColor = getMediaPinStyle(sibling.mediaType).fill;
+                  return (
+                    <button
+                      key={sibling.id}
+                      type="button"
+                      onClick={() => onSelectLocation(sibling)}
+                      className="w-full text-left p-3 rounded-xl border border-white/10 bg-zinc-900/70 hover:border-white/30 hover:bg-zinc-900 transition-all flex items-center justify-between gap-3 group cursor-pointer"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          style={{ backgroundColor: `${sibColor}33`, color: sibColor }}
+                          className="mt-0.5 shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {sibling.realSpot}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">
+                            {sibling.realCity}, {sibling.realCountry}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-red-600 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                ))}
+                      <ArrowRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
       </aside>
 
-      {/* Embedded YouTube Trailer Modal */}
       <TrailerModal
         isOpen={isTrailerOpen}
         onClose={() => setIsTrailerOpen(false)}
@@ -622,13 +1040,14 @@ export const DetailDrawer = memo(function DetailDrawer({
         youtubeVideoId={youtubeVideoId}
       />
 
-      {/* Full-Screen Live Camera "Recreate the Shot" Overlay */}
       <RecreateShotModal
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
         movieTitle={location.movieTitle}
         realSpot={location.realSpot}
         movieStillUrl={movieStillUrl}
+        hasExistingRecreatedShot={Boolean(recreatedPhotoUrl)}
+        onSaveToPassport={(thumb) => onSaveRecreatedShot(location, thumb)}
       />
     </>
   );

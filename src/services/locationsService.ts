@@ -6,6 +6,7 @@ import type {
   MediaFilter,
   PassportFilter,
 } from '../types/location';
+import { normalizeMediaType } from '../utils/mediaPinStyle';
 
 /**
  * Repository interface designed so the data source can be swapped
@@ -20,8 +21,9 @@ export interface LocationsRepository {
 export function normalizeLocation(loc: FilmingLocation): FilmingLocation {
   return {
     ...loc,
-    mediaType: loc.mediaType ?? 'movie',
+    mediaType: normalizeMediaType(loc.mediaType),
     accessStatus: loc.accessStatus ?? 'public',
+    movieSetting: loc.movieSetting || loc.fictionalLocation || loc.realCity,
   };
 }
 
@@ -37,10 +39,11 @@ export function matchesFilter(location: FilmingLocation, filter: FilterChip): bo
 
 export function matchesMediaFilter(location: FilmingLocation, mediaFilter: MediaFilter): boolean {
   if (mediaFilter === 'All') return true;
-  const type = location.mediaType ?? 'movie';
+  const type = normalizeMediaType(location.mediaType);
   if (mediaFilter === 'Movies') return type === 'movie';
   if (mediaFilter === 'TV Shows') return type === 'tv';
   if (mediaFilter === 'Anime') return type === 'anime';
+  if (mediaFilter === 'Games') return type === 'game';
   return true;
 }
 
@@ -87,6 +90,7 @@ export function matchesQuery(location: FilmingLocation, rawQuery: string): boole
     location.realCountry.toLowerCase().includes(q) ||
     location.realSpot.toLowerCase().includes(q) ||
     location.movieSetting.toLowerCase().includes(q) ||
+    (location.fictionalLocation?.toLowerCase().includes(q) ?? false) ||
     location.continent.toLowerCase().includes(q)
   );
 }

@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CURATED_COLLECTIONS } from '../data/collections';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  fetchCommunityLocations,
+  mapCommunityRowToLocation,
+  type CommunityLocationRow,
+} from '../services/communityLocationsService';
 import {
   locationsService,
   matchesEraFilter,
@@ -9,6 +16,7 @@ import {
 } from '../services/locationsService';
 import { submissionsService } from '../services/submissionsService';
 import type {
+  CollectionId,
   EraFilter,
   FilmingLocation,
   FilterChip,
@@ -36,6 +44,7 @@ export interface UseLocationsOptions {
   mediaFilter: MediaFilter;
   eraFilter: EraFilter;
   passportFilter: PassportFilter;
+  activeCollectionId: CollectionId | null;
   visitedIds: string[];
   bucketListIds: string[];
   searchQuery: string;
@@ -46,6 +55,7 @@ export function useLocations({
   mediaFilter,
   eraFilter,
   passportFilter,
+  activeCollectionId,
   visitedIds,
   bucketListIds,
   searchQuery,
@@ -57,10 +67,11 @@ export function useLocations({
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      locationsService.getAll(),
-      submissionsService.getCommunityLocations(),
-    ]).then(([seed, community]) => {
+    const communityFetch = isSupabaseConfigured
+      ? fetchCommunityLocations()
+      : submissionsService.getCommunityLocations();
+
+    Promise.all([locationsService.getAll(), communityFetch]).then(([seed, community]) => {
       if (active) {
         setSeedLocations(seed);
         setCommunityLocations(community);
@@ -69,6 +80,42 @@ export function useLocations({
     });
     return () => {
       active = false;
+    };
+  }, []);
+
+  // Subscribe to live INSERT / DELETE events on public.community_locations
+  useEffect(() => {
+    if (!supabase || !isSupabaseConfigured) return;
+    const client = supabase;
+
+    const channel = client
+      .channel('community-locations-live')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'community_locations' },
+        (payload) => {
+          const row = payload.new as CommunityLocationRow | null;
+          if (!row?.id) return;
+          const mapped = mapCommunityRowToLocation(row);
+          setCommunityLocations((prev) => [mapped, ...prev.filter((l) => l.id !== mapped.id)]);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'community_locations' },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | null)?.id;
+          if (!oldId) return;
+          const prefixed = oldId.startsWith('community-') ? oldId : `community-${oldId}`;
+          setCommunityLocations((prev) =>
+            prev.filter((l) => l.id !== oldId && l.id !== prefixed && l.communityRowId !== oldId)
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
     };
   }, []);
 
@@ -83,6 +130,15 @@ export function useLocations({
 
   const addCommunityLocation = useCallback((location: FilmingLocation) => {
     setCommunityLocations((prev) => [location, ...prev.filter((l) => l.id !== location.id)]);
+  }, []);
+
+  const removeCommunityLocation = useCallback((locationId: string) => {
+    const bareId = locationId.replace(/^community-/, '');
+    setCommunityLocations((prev) =>
+      prev.filter(
+        (l) => l.id !== locationId && l.id !== bareId && l.communityRowId !== bareId
+      )
+    );
   }, []);
 
   const allLocations = useMemo(() => {
@@ -103,6 +159,11 @@ export function useLocations({
   const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
   const bucketListSet = useMemo(() => new Set(bucketListIds), [bucketListIds]);
 
+  const activeCollection = useMemo(
+    () => CURATED_COLLECTIONS.find((c) => c.id === activeCollectionId) ?? null,
+    [activeCollectionId]
+  );
+
   const filteredLocations = useMemo(
     () =>
       allLocations.filter(
@@ -110,9 +171,19 @@ export function useLocations({
           matchesFilter(loc, activeFilter) &&
           matchesMediaFilter(loc, mediaFilter) &&
           matchesEraFilter(loc, eraFilter) &&
-          matchesPassportFilter(loc, passportFilter, visitedSet, bucketListSet)
+          matchesPassportFilter(loc, passportFilter, visitedSet, bucketListSet) &&
+          (!activeCollection || activeCollection.predicate(loc))
       ),
-    [allLocations, activeFilter, mediaFilter, eraFilter, passportFilter, visitedSet, bucketListSet]
+    [
+      allLocations,
+      activeFilter,
+      mediaFilter,
+      eraFilter,
+      passportFilter,
+      visitedSet,
+      bucketListSet,
+      activeCollection,
+    ]
   );
 
   const searchSuggestions = useMemo(() => {
@@ -196,6 +267,7 @@ export function useLocations({
     topTourCities,
     addLocations,
     addCommunityLocation,
+    removeCommunityLocation,
     isLoading,
   };
 }

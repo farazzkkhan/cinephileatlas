@@ -1,0 +1,274 @@
+import { supabase } from '../lib/supabase';
+import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
+import { compressProofImage } from '../utils/imageCompression';
+import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
+
+const STORAGE_BUCKET = 'location-proofs';
+
+export interface CommunityLocationRow {
+  id: string;
+  movie_title?: string;
+  title?: string;
+  release_year?: number;
+  media_type?: string;
+  genre?: string;
+  genres?: string[];
+  real_spot?: string;
+  real_location?: string;
+  real_city?: string;
+  real_country?: string;
+  continent?: string;
+  movie_setting?: string;
+  fictional_location?: string | null;
+  shot_differs_from_set?: boolean;
+  lat: number;
+  lng: number;
+  scene_note?: string;
+  access_status?: string;
+  visitor_tip?: string | null;
+  youtube_trailer_url?: string | null;
+  proof_image_url?: string;
+  scene_still_url?: string;
+  submitted_by?: string;
+  submitted_by_username?: string | null;
+  created_at?: string;
+}
+
+export interface CreateCommunityLocationPayload {
+  userId: string;
+  username: string | null;
+  movieTitle: string;
+  releaseYear: number;
+  mediaType: MediaType;
+  accessStatus: AccessStatus;
+  visitorTip: string;
+  youtubeTrailerUrl?: string;
+  genre: string;
+  realLocationName: string;
+  movieSetting: string;
+  shotDiffersFromSet: boolean;
+  sceneNote: string;
+  lat: number;
+  lng: number;
+  proofFile: File;
+  onStageChange?: (stage: 'uploading' | 'publishing') => void;
+}
+
+function parseLocationParts(rawName: string): {
+  realSpot: string;
+  realCity: string;
+  realCountry: string;
+} {
+  const parts = rawName
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length >= 3) {
+    return {
+      realSpot: parts[0],
+      realCity: parts[1],
+      realCountry: parts.slice(2).join(', '),
+    };
+  }
+  if (parts.length === 2) {
+    return {
+      realSpot: parts[0],
+      realCity: parts[1],
+      realCountry: parts[1],
+    };
+  }
+  return {
+    realSpot: rawName.trim(),
+    realCity: rawName.trim(),
+    realCountry: 'Community Spot',
+  };
+}
+
+function extractStoragePathFromPublicUrl(publicUrl?: string): string | null {
+  if (!publicUrl) return null;
+  const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = publicUrl.slice(idx + marker.length).split('?')[0];
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return rawPath;
+  }
+}
+
+export function mapCommunityRowToLocation(row: CommunityLocationRow): FilmingLocation {
+  const rawId = String(row.id ?? '');
+  const id = rawId.startsWith('community-') ? rawId : `community-${rawId}`;
+  const mediaType = normalizeMediaType(row.media_type);
+  const style = getMediaPinStyle(mediaType);
+  const proofUrl = row.proof_image_url || row.scene_still_url || '';
+  const realSpot = row.real_spot || row.real_location || 'Community Spot';
+  const movieSetting = row.fictional_location || row.movie_setting || realSpot;
+  const genres =
+    Array.isArray(row.genres) && row.genres.length > 0
+      ? row.genres
+      : row.genre
+        ? [row.genre]
+        : ['Drama'];
+
+  const accessStatus: AccessStatus =
+    row.access_status === 'ticketed' || row.access_status === 'private_exterior'
+      ? row.access_status
+      : 'public';
+
+  return {
+    id,
+    communityRowId: rawId.replace(/^community-/, ''),
+    movieTitle: row.movie_title || row.title || 'Untitled Spot',
+    releaseYear: Number(row.release_year) || new Date().getFullYear(),
+    mediaType,
+    accessStatus,
+    visitorTip: row.visitor_tip || undefined,
+    youtubeTrailerUrl: row.youtube_trailer_url || undefined,
+    genres,
+    realSpot,
+    realCity: row.real_city || realSpot,
+    realCountry: row.real_country || 'Community',
+    continent: row.continent || 'Community',
+    movieSetting,
+    fictionalLocation: row.fictional_location || undefined,
+    shotDiffersFromSet: Boolean(row.shot_differs_from_set),
+    isStandIn: Boolean(row.shot_differs_from_set),
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    sceneNote: row.scene_note || '',
+    posterAccent: style.fill,
+    sceneStillUrl: proofUrl || undefined,
+    proofImageUrl: proofUrl || undefined,
+    isCommunityPin: true,
+    isCommunity: true,
+    submittedBy: row.submitted_by,
+    submittedByUsername: row.submitted_by_username ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+export async function uploadLocationProof(file: File, userId: string): Promise<string> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const compressedBlob = await compressProofImage(file);
+  const filePath = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, compressedBlob, {
+      contentType: 'image/jpeg',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`Screenshot upload failed: ${uploadError.message}`);
+  }
+
+  const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+  if (!data?.publicUrl) {
+    throw new Error('Could not resolve public URL for uploaded screenshot.');
+  }
+
+  return data.publicUrl;
+}
+
+export async function fetchCommunityLocations(): Promise<FilmingLocation[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('community_locations')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('Could not load community_locations from Supabase:', error.message);
+    return [];
+  }
+
+  return ((data ?? []) as CommunityLocationRow[]).map(mapCommunityRowToLocation);
+}
+
+export async function createCommunityLocation(
+  payload: CreateCommunityLocationPayload
+): Promise<FilmingLocation> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+
+  payload.onStageChange?.('uploading');
+  const proofImageUrl = await uploadLocationProof(payload.proofFile, payload.userId);
+
+  payload.onStageChange?.('publishing');
+  const { realSpot, realCity, realCountry } = parseLocationParts(payload.realLocationName);
+  const normalizedMedia = normalizeMediaType(payload.mediaType);
+  const trimmedSetting = payload.movieSetting.trim();
+
+  const insertRecord = {
+    movie_title: payload.movieTitle.trim(),
+    release_year: payload.releaseYear,
+    media_type: normalizedMedia,
+    genre: payload.genre,
+    real_spot: realSpot,
+    real_city: realCity,
+    real_country: realCountry,
+    continent: 'Community',
+    movie_setting: trimmedSetting,
+    fictional_location: normalizedMedia === 'game' ? trimmedSetting : null,
+    shot_differs_from_set: payload.shotDiffersFromSet,
+    lat: Number(payload.lat.toFixed(5)),
+    lng: Number(payload.lng.toFixed(5)),
+    scene_note: payload.sceneNote.trim(),
+    access_status: payload.accessStatus,
+    visitor_tip: payload.visitorTip.trim() || null,
+    youtube_trailer_url: payload.youtubeTrailerUrl?.trim() || null,
+    proof_image_url: proofImageUrl,
+    submitted_by: payload.userId,
+    submitted_by_username: payload.username,
+  };
+
+  const { data, error } = await supabase
+    .from('community_locations')
+    .insert(insertRecord)
+    .select()
+    .single();
+
+  if (error || !data) {
+    // Clean up orphaned uploaded proof image on insert failure
+    const storagePath = extractStoragePathFromPublicUrl(proofImageUrl);
+    if (storagePath) {
+      await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+    }
+    throw new Error(error?.message || 'Failed to publish community filming location.');
+  }
+
+  return mapCommunityRowToLocation(data as CommunityLocationRow);
+}
+
+export async function deleteCommunityLocation(
+  rowId: string,
+  proofImageUrl?: string
+): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const cleanRowId = rowId.replace(/^community-/, '');
+  const { error } = await supabase
+    .from('community_locations')
+    .delete()
+    .eq('id', cleanRowId);
+
+  if (error) {
+    throw new Error(`Failed to delete pin: ${error.message}`);
+  }
+
+  const storagePath = extractStoragePathFromPublicUrl(proofImageUrl);
+  if (storagePath) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+  }
+}

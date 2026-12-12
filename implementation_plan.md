@@ -1,74 +1,53 @@
-# CinephileAtlas Implementation Plan (v2 — Mobile Travel Companion)
+# CinephileAtlas Implementation Plan (v4 — Midnight Cinema UI & Unified MapHUD)
 
-## 1. Overview
-CinephileAtlas (`cinephileatlas.com`) is a full-screen (`100vw x 100vh`), mobile-first, Google Maps–style web application for exploring 1,500+ real-world movie, TV show, and anime filming locations worldwide. This upgrade preserves all existing map, Street View, "Movie vs. Real Life" slider, Wikidata/TMDB lookup, and "+ Add Location" proof upload features while adding travel-ready discovery, personal passport tracking, walking tours, trailers, and a live camera shot-recreation overlay.
+## 1. Control Audit & Layout Cleanup
+### Previous Scattered Controls Found
+- `SearchBox.tsx`: `fixed top-3 left-3...`
+- `FilterChips.tsx`: `fixed top-4 left-[440px]...`
+- `CompareLegendBar.tsx`: `fixed top-[4.5rem]...`
+- `App.tsx`: Top-Right Sign In / Avatar pill (`fixed right-3 md:top-4 md:right-[264px]`) and Passport + Add stack (`fixed bottom-5 left-3 md:top-4 md:right-4`)
+- `TourBar.tsx`: `fixed bottom-[7.75rem] left-3...`
+- `MapControls.tsx`: `fixed bottom-5 right-3...`
 
----
-
-## 2. Schema Updates (`src/types/location.ts`)
-Extend `FilmingLocation` with backward-compatible fields:
-- `mediaType?: 'movie' | 'tv' | 'anime'` (defaults to `'movie'`)
-- `accessStatus?: 'public' | 'ticketed' | 'private_exterior'` (defaults to `'public'`)
-- `visitorTip?: string` (practical traveler guidance)
-- `youtubeTrailerUrl?: string` (optional direct trailer link)
-
-New filter & tour types:
-- `MediaFilter`: `'All' | 'Movies' | 'TV Shows' | 'Anime'`
-- `EraFilter`: `'All Eras' | '70s' | '80s' | '90s' | '2000s' | '2010s' | '2020s'`
-- `PassportFilter`: `'all' | 'visited' | 'bucketList'`
-- `ActiveTour`: `{ id: string; title: string; subtitle: string; stops: FilmingLocation[]; totalDistanceKm: number }`
+### Unified `src/components/MapHUD.tsx` (4 Strict Non-Overlapping Zones)
+`MapHUD` renders a single `fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between` shell with `pointer-events-auto` only on its interactive groups:
+1. **Top-Left:** Compact `CinephileAtlasLogo` + frosted-glass Search Bar + **Filters** pill (with active badge) + **Collections** pill. (On `< 768px`, stacked neatly under the slim top header row.)
+2. **Top-Right:** Horizontal pill group with **Play Game / Daily Challenge** (Oscar-gold/crimson glow), **Leaderboard** trophy button, and **Profile / Passport Pill** (chosen Hero/Villain `<CinemaAvatar />`, `@username`, XP badge, pending request dot — or **Sign In** for guests).
+3. **Bottom-Left:** Collapsible Map Legend (`Movies` / `TV` / `Anime`) on desktop, or active **City Walking Tour** / **Compare Maps** bar (shifting right when the desktop Detail Drawer is open).
+4. **Bottom-Right:** Clean vertical rail (`44×44px` minimum tap targets + hover tooltips): **Cinema Dark / Classic Atlas Theme Toggle**, **Zoom +/-**, **Reset Globe**, **Walking Tours**, **Filmed Near Me**, **Surprise Me**, and bold crimson **+ Add Location**.
 
 ---
 
-## 3. Folder & Component Architecture
-
-```text
-src/
-├── types/
-│   └── location.ts                  # Extended schema, mediaType, accessStatus, filters, tours
-├── data/
-│   └── filmingLocations.json        # 1,500+ movies + curated TV/Anime spots + visitorTips
-├── utils/
-│   ├── geoUtils.ts                  # Haversine distance, km/mi formatting, nearest-neighbor tour routing
-│   └── imageCompression.ts          # Proof screenshot compression
-├── services/
-│   ├── locationsService.ts          # Normalized JSON repository (Firestore-ready) + filter predicates
-│   ├── userProgressService.ts       # Visited & Bucket List persistence (localStorage, Firebase-ready)
-│   ├── tmdbService.ts               # Posters, stills (/images), synopsis, ratings, trailers (/videos)
-│   ├── wikidataService.ts           # Live global Wikidata lookup
-│   └── submissionsService.ts        # Firebase Firestore/Storage + local IndexedDB fallback
-├── hooks/
-│   └── useLocations.ts              # Unified seed + dynamic + community locations, filtering, siblings
-└── components/
-    ├── CinephileAtlasLogo.tsx   # Crimson pin + cinema reel SVG logo & wordmark
-    ├── SearchBox.tsx                # Floating search bar + compact mobile "Filters" trigger
-    ├── FilterChips.tsx              # Desktop horizontal filter strip (Media Type, Era, Genre, Shot ≠ Set)
-    ├── FilterSheet.tsx              # Mobile bottom/modal filter sheet keeping 80%+ map open
-    ├── GlobeMap.tsx                 # Color-coded pins (Red/Blue/Purple), Visited/Bucket badges, pulsing user dot, dashed tour polyline & numbered stops
-    ├── MapControls.tsx              # Bottom-right thumb-friendly (44x44+) controls: Near Me, Surprise Me, Reset, Map Style, Zoom +/-
-    ├── PassportDrawer.tsx           # Floating "Passport" trigger + drawer for Visited/Bucket List & filters
-    ├── NearMeSheet.tsx              # "Nearest Filming Spots" sheet sorted by distance
-    ├── TourBar.tsx                  # Floating walking tour bar + Google Maps multi-stop export + top-city launcher
-    ├── DetailDrawer.tsx             # Responsive drawer/bottom sheet: Access Status card, Passport toggles, Movie vs Real slider, Recreate Shot, Trailer, Tours, Street View
-    ├── MovieVsRealSlider.tsx        # Split-screen & side-by-side photo comparison
-    ├── RecreateShotModal.tsx        # Full-screen live camera + ghost movie still overlay + collage capture/share
-    ├── TrailerModal.tsx             # Embedded YouTube trailer player / TMDB trailer lookup
-    ├── StreetViewEmbed.tsx          # Interactive Street View panorama (kept intact)
-    └── AddLocationModal.tsx         # Public submission form + mediaType, accessStatus, visitorTip & mandatory proof upload
-```
+## 2. Visual System ("IMAX / Midnight Cinema")
+- **Fonts:** `Outfit` (display headers), `Inter` (body), `JetBrains Mono` (coordinates, XP, stamps) loaded in `index.html`.
+- **Surfaces:** Deep obsidian frosted glass (`bg-zinc-950/85 backdrop-blur-xl border border-white/10 shadow-2xl`), Cinema Crimson (`#E11D48` / `#DC2626`) CTAs, Oscar Gold (`#F59E0B`) for XP, Ranks, Badges, and Game highlights.
+- **Map Themes:** **Cinema Dark** midnight JSON Google Maps theme by default (`CINEMA_DARK_MAP_STYLES`), toggleable in 1 tap to **Classic Atlas** (Satellite Hybrid).
+- **Tactile Cinema Details:** Perforated film-strip borders & rotated ink-style city/GPS stamps in `PassportDrawer`, gold-sparkle / stamp-thud `CelebrationToast`, `CollectionsDrawer` themed sets, and `GameModal` Daily Challenge ("Guess the Filming Spot").
 
 ---
 
-## 4. Mobile-First Layout Strategy
-- **Safe Areas & Viewport:** Use `env(safe-area-inset-top)` and `env(safe-area-inset-bottom)` across floating bars, controls, and bottom sheets; enforce `overflow-x-hidden`.
-- **Clean Mobile Top Bar (`< 768px`):** Search bar sits cleanly at top with a single compact **"Filters"** button (showing an active filter count badge) opening `FilterSheet.tsx`, keeping ≥80% of the viewport open map.
-- **Thumb-Friendly Controls (`>= 44x44px`):** Stack `Near Me`, `Surprise Me`, `Passport`, `Tours`, and `+ Add` in ergonomic bottom corners/edges with `min-w-[44px] min-h-[44px]` tap targets.
-- **Native-Style Bottom Sheet:** `DetailDrawer.tsx` supports touch drag-to-expand/collapse on mobile, smooth transitions, and clean scrolling.
+## 3. Hero & Villain Avatar Gallery (`src/data/cinemaAvatars.ts` + `src/components/CinemaAvatar.tsx`)
+- 16 custom-illustrated inline SVG portraits (8 Heroes + 8 Villains), selectable in `PassportDrawer` and `UsernameOnboardingModal`, persisted as `cinema-avatar:<id>` in `public.profiles.avatar_url`, and rendered everywhere (`MapHUD`, `PassportDrawer`, `LeaderboardModal`, Friends search/list/compare).
 
 ---
 
-## 5. Data Flow
-1. `useLocations` loads seed locations (normalized with `mediaType`, `accessStatus`, `visitorTip`) + community submissions, and applies active `MediaFilter`, `EraFilter`, `FilterChip` (Genre / `Shot ≠ Set`), and `PassportFilter`.
-2. `userProgressService` manages `visitedIds` and `bucketListIds` in `localStorage`, updating pin badges on `GlobeMap` and progress counts in `PassportDrawer` and `DetailDrawer`.
-3. Selecting **City Walking Tour** (or a top-city quick tour) runs nearest-neighbor routing in `geoUtils.ts`, renders numbered pins + dashed polyline on `GlobeMap`, and opens `TourBar` with Google Maps multi-stop walking export.
-4. `DetailDrawer` integrates TMDB `/videos` for `TrailerModal`, Street View Static/Wikimedia + TMDB stills for `MovieVsRealSlider`, live `getUserMedia` + canvas collage export for `RecreateShotModal`, and preserves `StreetViewEmbed` untouched.
+## 4. Friends Empty State Fix
+- Normalize searched handle (`trim().replace(/^@+/, '')`), render `No explorers found matching the username @${cleanQuery}`, and provide a 1-click **Copy Invite Link** button underneath.
+
+
+---
+
+## 5. Shareable Public Explorer Profiles (`/u/:username`)
+### Routing & Persistence
+- History API routing in `App.tsx` (`parseProfileUsernameFromPath`, `window.history.pushState`, `popstate`) supporting `/u/:username` without unmounting `GlobeMap` so **Back to Map** returns immediately to `/` with zero reload.
+- `vercel.json` SPA rewrite (`/(.*) -> /index.html`) so direct `/u/:username` links open in new tabs cleanly.
+- `socialService.ts`: `fetchPublicExplorerProfile(username, viewerUserId)` fetches case-insensitive profile (`.ilike('username', username)`), `passport_entries`, `user_badges`, `daily_challenge_attempts` count, global XP rank, and `friendships` relationship state.
+- `supabase/schema.sql`: Allows public `select` count on `daily_challenge_attempts` so profiles display Daily Challenges Completed accurately.
+
+### `src/components/UserProfilePage.tsx`
+- Full-viewport Midnight Cinema overlay (`z-40`) with sticky top bar (`← Back to Map`, `@username`, **Share Profile**).
+- 3D tilt Hero Header (`TiltCard3D`, `<CinemaAvatar />`, `@username`, display name, home city, Rank XP progress bar) with context-aware buttons:
+  - Other users: Smart Friend Status (`Add Friend` / `Request Sent` / `Accept Request` / `Friends ✓`) + **Compare on Map**.
+  - Own profile: **Copy My Profile Link** + inline **Edit Avatar & City** (`AvatarPicker` + home city editor).
+- 2x2 / 4-column Stats Grid (Total XP + Global Rank, Visited Spots with category counts, GPS Stamps, Daily Challenges Completed), Trophy Case (`user_badges` glowing medallions including `open_world_explorer`), and interactive Passport Tabs (**Visited** with category chips `All`/`Movies`/`TV`/`Anime`/`Games`, **Recreated Shots** gallery, **Bucket List**), where clicking any spot flies the map straight to that pin and opens its drawer.
+- Accessible from `PassportDrawer` (**View My Public Profile** + **Share Link**, Friends list, Search results, Requests) and all 3 tabs of `LeaderboardModal`.

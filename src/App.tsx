@@ -1,22 +1,40 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { Plus, Stamp } from 'lucide-react';
+import { X } from 'lucide-react';
 import { AddLocationModal } from './components/AddLocationModal';
-import { DetailDrawer } from './components/DetailDrawer';
-import { FilterChips } from './components/FilterChips';
+import { CelebrationToast, type CelebrationNotice } from './components/CelebrationToast';
+import { CollectionsDrawer } from './components/CollectionsDrawer';
+import { DetailDrawer, type MobileSheetState } from './components/DetailDrawer';
 import { FilterSheet } from './components/FilterSheet';
+import { GameModal } from './components/GameModal';
 import { GlobeMap } from './components/GlobeMap';
-import { MapControls } from './components/MapControls';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { MapHUD } from './components/MapHUD';
 import { NearMeSheet, type NearbySpotItem } from './components/NearMeSheet';
 import { PassportDrawer } from './components/PassportDrawer';
-import { SearchBox } from './components/SearchBox';
 import { SetupBanner } from './components/SetupBanner';
-import { TourBar } from './components/TourBar';
+import { UsernameOnboardingModal } from './components/UsernameOnboardingModal';
+import { UserProfilePage } from './components/UserProfilePage';
+import { useAuth } from './context/AuthContext';
+import type { CuratedCollection } from './data/collections';
 import { useLocations } from './hooks/useLocations';
-import { userProgressService } from './services/userProgressService';
+import { deleteCommunityLocation } from './services/communityLocationsService';
+import {
+  fetchTodayDailyAttempt,
+  getTodayUtcDate,
+  type DailyChallengeAttempt,
+} from './services/dailyChallengeService';
+import { fetchFriendshipsState, type FriendComparisonData } from './services/socialService';
+import {
+  loadGuestPassport,
+  saveGuestPassport,
+  userProgressService,
+  type PassportState,
+} from './services/userProgressService';
 import { searchGlobalMovieLocations } from './services/wikidataService';
 import type {
   ActiveTour,
+  CollectionId,
   EraFilter,
   FilmingLocation,
   FilterChip,
@@ -25,27 +43,85 @@ import type {
   PassportFilter,
 } from './types/location';
 import { buildOptimalTourRoute, haversineDistanceKm } from './utils/geoUtils';
+import {
+  calculateTotalXp,
+  evaluateEarnedBadges,
+  type PassportEntry,
+} from './utils/gamification';
+
+const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
+
+function parseProfileUsernameFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/u\/([^/?#]+)\/?$/i);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]).replace(/^@+/, '').trim() || null;
+  } catch {
+    return match[1].replace(/^@+/, '').trim() || null;
+  }
+}
 
 export function App() {
   const googleMapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? '';
   const hasApiKey = googleMapsApiKey.length > 0;
 
-  // Discovery Filters
+  const { user, profile, authError, signInWithGoogle, updateProfileLocally, clearAuthError } =
+    useAuth();
+
+  // Discovery Filters & Collections
   const [activeFilter, setActiveFilter] = useState<FilterChip>('All');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('All');
   const [eraFilter, setEraFilter] = useState<EraFilter>('All Eras');
   const [passportFilter, setPassportFilter] = useState<PassportFilter>('all');
-  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const [activeCollectionId, setActiveCollectionId] = useState<CollectionId | null>(null);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isCollectionsOpen, setIsCollectionsOpen] = useState(false);
 
-  // User Passport (Visited & Bucket List)
-  const [visitedIds, setVisitedIds] = useState<string[]>([]);
-  const [bucketListIds, setBucketListIds] = useState<string[]>([]);
+  // User Passport State + Game Bonus XP
+  const [passport, setPassport] = useState<PassportState>({
+    entries: {},
+    badges: [],
+    xp: 0,
+  });
+  const [guestDailyXp, setGuestDailyXp] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem(GUEST_DAILY_XP_KEY) || 0) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [dailyAttempt, setDailyAttempt] = useState<DailyChallengeAttempt | null>(null);
   const [isPassportOpen, setIsPassportOpen] = useState(false);
+  const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  const [isGameOpen, setIsGameOpen] = useState(false);
+  const [pendingFriendRequestsCount, setPendingFriendRequestsCount] = useState(0);
+  const [compareFriend, setCompareFriend] = useState<FriendComparisonData | null>(null);
+  const [profileRouteUsername, setProfileRouteUsername] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? parseProfileUsernameFromPath(window.location.pathname) : null
+  );
 
-  // Search & Selection
+  // Celebratory Toast
+  const [celebration, setCelebration] = useState<CelebrationNotice | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
+
+  const triggerCelebration = useCallback(
+    (title: string, subtitle: string, xpLabel?: string) => {
+      if (celebrationTimerRef.current) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+      setCelebration({ id: Date.now(), title, subtitle, xpLabel });
+      celebrationTimerRef.current = window.setTimeout(() => {
+        setCelebration(null);
+      }, 3200);
+    },
+    []
+  );
+
+  // Search, Map Theme & Selection
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState<FilmingLocation | null>(null);
-  const [mapStyle, setMapStyle] = useState<MapStyleMode>('hybrid');
+  const [mobileSheetState, setMobileSheetState] = useState<MobileSheetState>('half');
+  const [mapStyle, setMapStyle] = useState<MapStyleMode>('cinema-dark');
   const [flyToRequest, setFlyToRequest] = useState<{
     location: FilmingLocation;
     nonce: number;
@@ -76,41 +152,28 @@ export function App() {
   const [isPickingOnMap, setIsPickingOnMap] = useState(false);
   const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number } | null>(null);
 
-  // Hydrate Passport from localStorage
-  useEffect(() => {
-    userProgressService.load().then((state) => {
-      setVisitedIds(state.visitedIds);
-      setBucketListIds(state.bucketListIds);
-    });
-  }, []);
-
-  const persistProgress = useCallback((nextVisited: string[], nextBucket: string[]) => {
-    void userProgressService.save({
-      visitedIds: nextVisited,
-      bucketListIds: nextBucket,
-    });
-  }, []);
-
-  const handleToggleVisited = useCallback(
-    (id: string) => {
-      setVisitedIds((prev) => {
-        const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
-        persistProgress(next, bucketListIds);
-        return next;
-      });
-    },
-    [bucketListIds, persistProgress]
+  const visitedIds = useMemo(
+    () =>
+      Object.values(passport.entries)
+        .filter((e) => e.isVisited)
+        .map((e) => e.locationId),
+    [passport.entries]
   );
 
-  const handleToggleBucketList = useCallback(
-    (id: string) => {
-      setBucketListIds((prev) => {
-        const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
-        persistProgress(visitedIds, next);
-        return next;
-      });
-    },
-    [visitedIds, persistProgress]
+  const gpsVerifiedIds = useMemo(
+    () =>
+      Object.values(passport.entries)
+        .filter((e) => e.gpsVerified)
+        .map((e) => e.locationId),
+    [passport.entries]
+  );
+
+  const bucketListIds = useMemo(
+    () =>
+      Object.values(passport.entries)
+        .filter((e) => e.isBucketList)
+        .map((e) => e.locationId),
+    [passport.entries]
   );
 
   const {
@@ -123,19 +186,261 @@ export function App() {
     topTourCities,
     addLocations,
     addCommunityLocation,
+    removeCommunityLocation,
+    isLoading: isLocationsLoading,
   } = useLocations({
     activeFilter,
     mediaFilter,
     eraFilter,
     passportFilter,
+    activeCollectionId,
     visitedIds,
     bucketListIds,
     searchQuery,
   });
 
+  const locationMap = useMemo(() => {
+    const map = new Map<string, FilmingLocation>();
+    for (const loc of allLocations) map.set(loc.id, loc);
+    return map;
+  }, [allLocations]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setProfileRouteUsername(parseProfileUsernameFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleOpenProfile = useCallback((username: string) => {
+    const clean = username.trim().replace(/^@+/, '');
+    if (!clean) return;
+    const nextPath = `/u/${encodeURIComponent(clean)}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ profileUsername: clean }, '', nextPath);
+    }
+    setProfileRouteUsername(clean);
+    setIsPassportOpen(false);
+    setIsLeaderboardOpen(false);
+  }, []);
+
+  const handleCloseProfile = useCallback(() => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setProfileRouteUsername(null);
+  }, []);
+
+  const refreshPendingFriendRequests = useCallback(async () => {
+    if (!user) return;
+    const friends = await fetchFriendshipsState(user.id);
+    setPendingFriendRequestsCount(friends.incomingPending.length);
+  }, [user]);
+
+  // Hydrate Passport & Today's Daily Challenge Lock
+  useEffect(() => {
+    let active = true;
+    fetchTodayDailyAttempt(getTodayUtcDate(), user?.id).then((attempt) => {
+      if (active) setDailyAttempt(attempt);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (isLocationsLoading) return;
+    let active = true;
+
+    const hydrate = async () => {
+      if (user) {
+        const cloud = await userProgressService.loadCloudPassport(user.id, locationMap);
+        if (active) {
+          setPassport(cloud);
+        }
+        const friends = await fetchFriendshipsState(user.id);
+        if (active) {
+          setPendingFriendRequestsCount(friends.incomingPending.length);
+        }
+      } else {
+        const guest = loadGuestPassport(locationMap);
+        if (active) {
+          setPassport(guest);
+          setPendingFriendRequestsCount(0);
+          setCompareFriend(null);
+        }
+      }
+    };
+
+    void hydrate();
+    return () => {
+      active = false;
+    };
+  }, [user, isLocationsLoading, locationMap]);
+
+  const handleOnboardingCompleted = useCallback(async () => {
+    if (!user) return;
+    try {
+      const merged = await userProgressService.syncGuestDataToCloud(user.id, locationMap);
+      setPassport(merged);
+      updateProfileLocally({ xp: merged.xp });
+    } catch (err) {
+      console.warn('Guest Passport sync skipped/deferred after username claim:', err);
+    }
+  }, [user, locationMap, updateProfileLocally]);
+
+  const mutatePassportEntry = useCallback(
+    async (
+      location: FilmingLocation,
+      updater: (prev: PassportEntry | undefined) => PassportEntry
+    ) => {
+      const nextEntry = updater(passport.entries[location.id]);
+      const nextEntries = { ...passport.entries };
+      if (!nextEntry.isVisited && !nextEntry.isBucketList && !nextEntry.recreatedPhotoUrl) {
+        delete nextEntries[location.id];
+      } else {
+        nextEntries[location.id] = nextEntry;
+      }
+
+      const nextBadges = evaluateEarnedBadges(nextEntries, locationMap);
+      const nextXp = calculateTotalXp(nextEntries);
+      const optimisticState: PassportState = {
+        entries: nextEntries,
+        badges: nextBadges,
+        xp: nextXp,
+      };
+
+      setPassport(optimisticState);
+      if (user) {
+        updateProfileLocally({ xp: Math.max(nextXp, profile?.xp ?? nextXp) });
+        await userProgressService.persistCloudEntryAndRewards(
+          user.id,
+          nextEntry,
+          nextEntries,
+          locationMap
+        );
+      } else {
+        saveGuestPassport(optimisticState);
+      }
+    },
+    [passport.entries, locationMap, user, updateProfileLocally, profile?.xp]
+  );
+
+  const handleToggleVisited = useCallback(
+    (location: FilmingLocation) => {
+      const wasVisited = Boolean(passport.entries[location.id]?.isVisited);
+      void mutatePassportEntry(location, (prev) => {
+        const nextVisited = !prev?.isVisited;
+        return {
+          locationId: location.id,
+          isVisited: nextVisited,
+          isBucketList: prev?.isBucketList ?? false,
+          gpsVerified: nextVisited ? (prev?.gpsVerified ?? false) : false,
+          recreatedPhotoUrl: prev?.recreatedPhotoUrl ?? null,
+          city: location.realCity,
+          visitedAt: nextVisited
+            ? prev?.visitedAt ?? new Date().toISOString()
+            : undefined,
+        };
+      });
+      if (!wasVisited) {
+        triggerCelebration('Passport Stamped!', `${location.realSpot}, ${location.realCity}`, '+10 XP');
+      }
+    },
+    [mutatePassportEntry, passport.entries, triggerCelebration]
+  );
+
+  const handleToggleBucketList = useCallback(
+    (location: FilmingLocation) => {
+      void mutatePassportEntry(location, (prev) => ({
+        locationId: location.id,
+        isVisited: prev?.isVisited ?? false,
+        isBucketList: !prev?.isBucketList,
+        gpsVerified: prev?.gpsVerified ?? false,
+        recreatedPhotoUrl: prev?.recreatedPhotoUrl ?? null,
+        city: location.realCity,
+        visitedAt: prev?.visitedAt,
+      }));
+    },
+    [mutatePassportEntry]
+  );
+
+  const handleGpsVerifyLocation = useCallback(
+    (location: FilmingLocation) => {
+      void mutatePassportEntry(location, (prev) => ({
+        locationId: location.id,
+        isVisited: true,
+        isBucketList: prev?.isBucketList ?? false,
+        gpsVerified: true,
+        recreatedPhotoUrl: prev?.recreatedPhotoUrl ?? null,
+        city: location.realCity,
+        visitedAt: prev?.visitedAt ?? new Date().toISOString(),
+      }));
+      triggerCelebration(
+        'Gold GPS Stamp Earned!',
+        `${location.movieTitle} · ${location.realSpot}`,
+        '+50 XP'
+      );
+    },
+    [mutatePassportEntry, triggerCelebration]
+  );
+
+  const handleSaveRecreatedShot = useCallback(
+    async (location: FilmingLocation, thumbnailDataUrl: string) => {
+      await mutatePassportEntry(location, (prev) => ({
+        locationId: location.id,
+        isVisited: true,
+        isBucketList: prev?.isBucketList ?? false,
+        gpsVerified: prev?.gpsVerified ?? false,
+        recreatedPhotoUrl: thumbnailDataUrl,
+        city: location.realCity,
+        visitedAt: prev?.visitedAt ?? new Date().toISOString(),
+      }));
+      triggerCelebration(
+        'Recreated Shot Logged!',
+        `${location.movieTitle} added to Passport`,
+        '+100 XP'
+      );
+    },
+    [mutatePassportEntry, triggerCelebration]
+  );
+
+  const handleDailyAttemptCompleted = useCallback(
+    (attempt: DailyChallengeAttempt, isFresh: boolean) => {
+      setDailyAttempt(attempt);
+      if (!isFresh) return;
+
+      const targetLoc = locationMap.get(attempt.locationId);
+      triggerCelebration(
+        'Daily Challenge Complete!',
+        targetLoc ? `${targetLoc.movieTitle} · ${attempt.distanceKm.toFixed(1)} km off` : 'Daily Spot Logged',
+        `+${attempt.xpEarned} XP`
+      );
+
+      if (!user) {
+        setGuestDailyXp((prev) => {
+          const next = prev + attempt.xpEarned;
+          try {
+            localStorage.setItem(GUEST_DAILY_XP_KEY, String(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      }
+    },
+    [locationMap, triggerCelebration, user]
+  );
+
   const handleSelectLocation = useCallback((location: FilmingLocation) => {
     setSelectedLocation(location);
+    setMobileSheetState('half');
     setFlyToRequest({ location, nonce: Date.now() });
+  }, []);
+
+  const handleMapTouchCollapse = useCallback(() => {
+    setMobileSheetState((prev) => (prev !== 'peek' ? 'peek' : prev));
   }, []);
 
   const handleSearchGlobalDatabase = useCallback(
@@ -151,9 +456,11 @@ export function App() {
         setMediaFilter('All');
         setEraFilter('All Eras');
         setPassportFilter('all');
+        setActiveCollectionId(null);
 
         const primary = fetched[0];
         setSelectedLocation(primary);
+        setMobileSheetState('half');
         setSearchQuery(primary.movieTitle);
         setFlyToRequest({ location: primary, nonce: Date.now() });
         return { foundCount: fetched.length };
@@ -172,6 +479,26 @@ export function App() {
     setMediaFilter('All');
     setEraFilter('All Eras');
     setPassportFilter('all');
+    setActiveCollectionId(null);
+  }, []);
+
+  const handleSelectCollection = useCallback((collection: CuratedCollection | null) => {
+    if (!collection) {
+      setActiveCollectionId(null);
+      return;
+    }
+    setActiveFilter('All');
+    setMediaFilter('All');
+    setEraFilter('All Eras');
+    setPassportFilter('all');
+    setActiveCollectionId(collection.id);
+    setSelectedLocation(null);
+    setPanToCoordsRequest({
+      lat: collection.focusCenter.lat,
+      lng: collection.focusCenter.lng,
+      zoom: collection.focusCenter.zoom,
+      nonce: Date.now(),
+    });
   }, []);
 
   const handleCloseDrawer = useCallback(() => {
@@ -185,7 +512,7 @@ export function App() {
   }, []);
 
   const handleToggleMapStyle = useCallback(() => {
-    setMapStyle((prev) => (prev === 'hybrid' ? 'roadmap' : 'hybrid'));
+    setMapStyle((prev) => (prev === 'cinema-dark' ? 'classic-atlas' : 'cinema-dark'));
   }, []);
 
   const handleZoomIn = useCallback(() => {
@@ -196,7 +523,6 @@ export function App() {
     setZoomDeltaRequest({ delta: -1, nonce: Date.now() });
   }, []);
 
-  // "Surprise Me": random pin from active filtered pins
   const handleSurpriseMe = useCallback(() => {
     const pool = filteredLocations.length > 0 ? filteredLocations : allLocations;
     if (pool.length === 0) return;
@@ -211,7 +537,6 @@ export function App() {
     }
   }, [filteredLocations, allLocations, selectedLocation, handleSelectLocation]);
 
-  // "Filmed Near Me": browser geolocation + nearest pins sorted by distance
   const handleNearMe = useCallback(() => {
     setIsNearMeOpen(true);
     setSelectedLocation(null);
@@ -256,7 +581,6 @@ export function App() {
       .slice(0, 12);
   }, [userLocation, filteredLocations, allLocations]);
 
-  // Walking Tours
   const handleStartCityTour = useCallback(
     (city: string, startStop?: FilmingLocation) => {
       const cityLocs = getCityLocations(city);
@@ -272,6 +596,7 @@ export function App() {
         totalDistanceKm,
       });
       setSelectedLocation(stops[0]);
+      setMobileSheetState('half');
     },
     [getCityLocations]
   );
@@ -291,6 +616,7 @@ export function App() {
         totalDistanceKm,
       });
       setSelectedLocation(stops[0]);
+      setMobileSheetState('half');
     },
     [getTitleLocations]
   );
@@ -313,9 +639,23 @@ export function App() {
       setIsPickingOnMap(false);
       setPickedCoords(null);
       setSelectedLocation(created);
+      setMobileSheetState('half');
       setFlyToRequest({ location: created, nonce: Date.now() });
+      triggerCelebration('Community Pin Published!', `${created.movieTitle} added to Atlas`);
     },
-    [addCommunityLocation, handleResetAllFilters]
+    [addCommunityLocation, handleResetAllFilters, triggerCelebration]
+  );
+
+  const handleDeleteCommunityLocation = useCallback(
+    async (location: FilmingLocation) => {
+      await deleteCommunityLocation(
+        location.communityRowId ?? location.id,
+        location.proofImageUrl ?? location.sceneStillUrl
+      );
+      removeCommunityLocation(location.id);
+      setSelectedLocation((prev) => (prev?.id === location.id ? null : prev));
+    },
+    [removeCommunityLocation]
   );
 
   const siblingLocations = useMemo(
@@ -328,20 +668,41 @@ export function App() {
     [getCityLocations, selectedLocation]
   );
 
+  const compareCounts = useMemo(() => {
+    if (!compareFriend) return { both: 0, friendOnly: 0, youOnly: 0 };
+    const friendSet = new Set(compareFriend.visitedIds);
+    const youSet = new Set(visitedIds);
+    let both = 0;
+    let friendOnly = 0;
+    let youOnly = 0;
+
+    for (const id of friendSet) {
+      if (youSet.has(id)) both += 1;
+      else friendOnly += 1;
+    }
+    for (const id of youSet) {
+      if (!friendSet.has(id)) youOnly += 1;
+    }
+    return { both, friendOnly, youOnly };
+  }, [compareFriend, visitedIds]);
+
   const activeFilterCount =
     (activeFilter !== 'All' ? 1 : 0) +
     (mediaFilter !== 'All' ? 1 : 0) +
     (eraFilter !== 'All Eras' ? 1 : 0) +
     (passportFilter !== 'all' ? 1 : 0);
 
+  const displayXp = user ? (profile?.xp ?? passport.xp) : passport.xp + guestDailyXp;
+
   const appShell = (
-    <main className="relative w-screen h-screen overflow-hidden bg-slate-950">
+    <main className="relative w-screen h-screen overflow-hidden bg-zinc-950">
       {/* Full-Screen Interactive Globe Map */}
       <GlobeMap
         hasApiKey={hasApiKey}
         locations={filteredLocations}
         selectedLocation={selectedLocation}
         onSelectLocation={handleSelectLocation}
+        onMapInteract={handleMapTouchCollapse}
         mapStyle={mapStyle}
         flyToRequest={flyToRequest}
         panToCoordsRequest={panToCoordsRequest}
@@ -351,37 +712,80 @@ export function App() {
         pickedCoords={pickedCoords}
         onPickCoords={(coords) => handleCoordsPicked(coords, false)}
         visitedIds={visitedIds}
+        gpsVerifiedIds={gpsVerifiedIds}
         bucketListIds={bucketListIds}
+        compareFriendVisitedIds={compareFriend ? compareFriend.visitedIds : null}
         userLocation={userLocation}
         activeTour={activeTour}
       />
 
-      {/* Top-Left Floating Search Bar + Mobile Filters Button */}
-      <SearchBox
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        suggestions={searchSuggestions}
+      {/* Unified 4-Corner Non-Overlapping HUD */}
+      <MapHUD
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        searchSuggestions={searchSuggestions}
         onSelectLocation={handleSelectLocation}
         onSearchGlobalDatabase={handleSearchGlobalDatabase}
         activeFilterCount={activeFilterCount}
-        onOpenMobileFilters={() => setIsMobileFilterOpen(true)}
+        hasActiveCollection={Boolean(activeCollectionId)}
+        onOpenFilters={() => setIsFiltersOpen(true)}
+        onOpenCollections={() => setIsCollectionsOpen(true)}
+        user={user}
+        profile={profile}
+        displayXp={displayXp}
+        pendingFriendRequestsCount={pendingFriendRequestsCount}
+        onSignInWithGoogle={() => void signInWithGoogle()}
+        onOpenPassport={() => setIsPassportOpen(true)}
+        onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+        onOpenGame={() => setIsGameOpen(true)}
+        isDailyCompletedToday={Boolean(dailyAttempt)}
+        activeTour={activeTour}
+        selectedLocationId={selectedLocation?.id ?? null}
+        isDrawerOpen={Boolean(selectedLocation)}
+        onExitTour={() => setActiveTour(null)}
+        compareFriend={compareFriend}
+        compareCounts={compareCounts}
+        onExitCompare={() => setCompareFriend(null)}
+        mapStyle={mapStyle}
+        onToggleMapStyle={handleToggleMapStyle}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onResetGlobe={handleResetGlobe}
+        topTourCities={topTourCities}
+        onStartCityTour={(city) => handleStartCityTour(city)}
+        onNearMe={handleNearMe}
+        isLocatingUser={isLocatingUser}
+        onSurpriseMe={handleSurpriseMe}
+        onOpenAddLocation={() => {
+          setIsAddModalOpen(true);
+          setIsPickingOnMap(false);
+        }}
+        hideBottomRailOnMobile={
+          Boolean(selectedLocation) || isPickingOnMap || isNearMeOpen
+        }
       />
 
-      {/* Desktop Filter Strip */}
-      <FilterChips
-        activeFilter={activeFilter}
-        onSelectFilter={setActiveFilter}
-        mediaFilter={mediaFilter}
-        onSelectMediaFilter={setMediaFilter}
-        eraFilter={eraFilter}
-        onSelectEraFilter={setEraFilter}
-        totalCount={filteredLocations.length}
-      />
+      {/* Celebratory Stamp / XP Toast */}
+      <CelebrationToast notice={celebration} />
 
-      {/* Mobile Compact Filter Sheet */}
+      {/* Auth Error Toast */}
+      {authError && (
+        <div className="fixed top-20 right-4 z-50 max-w-xs bg-zinc-950/95 backdrop-blur-xl text-white text-xs p-3.5 rounded-2xl shadow-2xl border border-amber-400/40 flex items-start gap-2 pointer-events-auto">
+          <span className="flex-1 leading-relaxed">{authError}</span>
+          <button
+            type="button"
+            onClick={clearAuthError}
+            className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Discovery Filter Modal/Sheet */}
       <FilterSheet
-        isOpen={isMobileFilterOpen}
-        onClose={() => setIsMobileFilterOpen(false)}
+        isOpen={isFiltersOpen}
+        onClose={() => setIsFiltersOpen(false)}
         activeFilter={activeFilter}
         onSelectFilter={setActiveFilter}
         mediaFilter={mediaFilter}
@@ -394,69 +798,23 @@ export function App() {
         totalCount={filteredLocations.length}
       />
 
-      {/* Top-Right Desktop / Bottom-Left Mobile Action Stack: Passport + Add Location */}
-      <div
-        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
-        className={`fixed z-25 pointer-events-auto flex flex-col md:flex-row items-start md:items-center gap-2 transition-opacity ${
-          selectedLocation || isNearMeOpen || activeTour
-            ? 'opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto'
-            : ''
-        } left-3 md:bottom-auto md:left-auto md:top-4 md:right-4`}
-      >
-        <button
-          type="button"
-          onClick={() => setIsPassportOpen(true)}
-          aria-label="Open My Passport"
-          className="min-h-[44px] px-3.5 rounded-full bg-white/95 backdrop-blur-md text-slate-900 hover:bg-white border border-slate-200/90 shadow-[0_2px_10px_rgba(0,0,0,0.22)] flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-transform active:scale-95"
-        >
-          <Stamp className="w-4 h-4 text-amber-600" />
-          <span>Passport</span>
-          {(visitedIds.length > 0 || bucketListIds.length > 0) && (
-            <span className="px-1.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] leading-none">
-              {visitedIds.length}/{bucketListIds.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setIsAddModalOpen(true);
-            setIsPickingOnMap(false);
-          }}
-          className="min-h-[44px] px-4 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-[0_3px_14px_rgba(220,38,38,0.45)] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span className="hidden sm:inline">Add Location</span>
-          <span className="sm:hidden">Add</span>
-        </button>
-      </div>
-
-      {/* Walking Tours Launcher / Active Tour Floating Bar */}
-      <TourBar
-        activeTour={activeTour}
-        selectedLocationId={selectedLocation?.id ?? null}
-        isDrawerOpen={Boolean(selectedLocation)}
-        topTourCities={topTourCities}
-        onStartCityTour={(city) => handleStartCityTour(city)}
-        onSelectStop={handleSelectLocation}
-        onExitTour={() => setActiveTour(null)}
-        hideLauncherOnMobile={Boolean(selectedLocation) || isNearMeOpen || isPickingOnMap}
+      {/* Curated Collections Drawer */}
+      <CollectionsDrawer
+        isOpen={isCollectionsOpen}
+        onClose={() => setIsCollectionsOpen(false)}
+        allLocations={allLocations}
+        activeCollectionId={activeCollectionId}
+        onSelectCollection={handleSelectCollection}
       />
 
-      {/* Right-Side Thumb-Friendly Map Controls */}
-      <MapControls
-        mapStyle={mapStyle}
-        onToggleMapStyle={handleToggleMapStyle}
-        onResetGlobe={handleResetGlobe}
-        onSurpriseMe={handleSurpriseMe}
-        onNearMe={handleNearMe}
-        isLocatingUser={isLocatingUser}
-        onZoomIn={handleZoomIn}
-        onZoomOut={handleZoomOut}
-        hideOnMobileSheet={
-          Boolean(selectedLocation) || isPickingOnMap || isNearMeOpen || Boolean(activeTour)
-        }
+      {/* Daily Challenge / Location Scout Game */}
+      <GameModal
+        isOpen={isGameOpen}
+        onClose={() => setIsGameOpen(false)}
+        allLocations={allLocations}
+        dailyAttempt={dailyAttempt}
+        onDailyAttemptCompleted={handleDailyAttemptCompleted}
+        onFlyToLocation={handleSelectLocation}
       />
 
       {/* Nearest Filming Spots Sheet */}
@@ -469,35 +827,65 @@ export function App() {
         onSelectLocation={handleSelectLocation}
       />
 
-      {/* My Passport Drawer */}
+      {/* Collector's Film Passport & Friends Drawer */}
       <PassportDrawer
         isOpen={isPassportOpen}
         onClose={() => setIsPassportOpen(false)}
         allLocations={allLocations}
-        visitedIds={visitedIds}
-        bucketListIds={bucketListIds}
+        entries={passport.entries}
+        badges={passport.badges}
+        xp={displayXp}
         passportFilter={passportFilter}
         onChangePassportFilter={setPassportFilter}
         onToggleVisited={handleToggleVisited}
         onToggleBucketList={handleToggleBucketList}
         onSelectLocation={handleSelectLocation}
+        onCompareFriend={(data) => setCompareFriend(data)}
+        onOpenProfile={handleOpenProfile}
+        onFriendRequestsCountChange={setPendingFriendRequestsCount}
       />
+
+      {/* 3-Tab Leaderboard Modal */}
+      <LeaderboardModal
+        isOpen={isLeaderboardOpen}
+        onClose={() => setIsLeaderboardOpen(false)}
+        localXp={displayXp}
+        onOpenProfile={handleOpenProfile}
+      />
+
+      {/* Non-dismissible @username + Avatar Onboarding Modal */}
+      <UsernameOnboardingModal onCompleted={handleOnboardingCompleted} />
 
       {/* Responsive Pin Detail Drawer */}
       <DetailDrawer
         location={selectedLocation}
+        mobileSheetState={mobileSheetState}
+        onMobileSheetStateChange={setMobileSheetState}
         siblingLocations={siblingLocations}
         cityLocationCount={cityLocationCount}
         hasApiKey={hasApiKey}
         googleMapsApiKey={googleMapsApiKey}
-        isVisited={selectedLocation ? visitedIds.includes(selectedLocation.id) : false}
-        isBucketListed={selectedLocation ? bucketListIds.includes(selectedLocation.id) : false}
+        passportEntry={selectedLocation ? passport.entries[selectedLocation.id] : undefined}
         onToggleVisited={handleToggleVisited}
         onToggleBucketList={handleToggleBucketList}
+        onGpsVerifyLocation={handleGpsVerifyLocation}
+        onSaveRecreatedShot={handleSaveRecreatedShot}
         onStartCityTour={(city, stop) => handleStartCityTour(city, stop)}
         onStartTitleTour={(title, stop) => handleStartTitleTour(title, stop)}
         onClose={handleCloseDrawer}
         onSelectLocation={handleSelectLocation}
+        onOpenProfile={handleOpenProfile}
+        onDeleteCommunityLocation={handleDeleteCommunityLocation}
+      />
+
+      {/* Shareable Public Explorer Profile Page (/u/:username) */}
+      <UserProfilePage
+        username={profileRouteUsername}
+        allLocations={allLocations}
+        onClose={handleCloseProfile}
+        onSelectLocation={handleSelectLocation}
+        onCompareFriend={(data) => setCompareFriend(data)}
+        onFriendshipsChanged={() => void refreshPendingFriendRequests()}
       />
 
       {/* Public "+ Add Filming Location" Modal */}
@@ -515,8 +903,14 @@ export function App() {
         onLocationSubmitted={handleLocationSubmitted}
       />
 
-      {/* Clean API Key Setup Banner when VITE_GOOGLE_MAPS_API_KEY is missing */}
-      {!hasApiKey && !isAddModalOpen && !isPassportOpen && !isNearMeOpen && <SetupBanner />}
+      {!hasApiKey &&
+        !profileRouteUsername &&
+        !isAddModalOpen &&
+        !isPassportOpen &&
+        !isNearMeOpen &&
+        !isLeaderboardOpen &&
+        !isGameOpen &&
+        !isCollectionsOpen && <SetupBanner />}
     </main>
   );
 

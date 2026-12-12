@@ -1,10 +1,10 @@
-export type MediaType = 'movie' | 'tv' | 'anime';
+export type MediaType = 'movie' | 'tv' | 'anime' | 'game';
 
 export type AccessStatus = 'public' | 'ticketed' | 'private_exterior';
 
 export type FilterChip = 'All' | 'Shot ≠ Set' | 'Action' | 'Sci-Fi' | 'Drama';
 
-export type MediaFilter = 'All' | 'Movies' | 'TV Shows' | 'Anime';
+export type MediaFilter = 'All' | 'Movies' | 'TV Shows' | 'Anime' | 'Games';
 
 export type EraFilter =
   | 'All Eras'
@@ -17,7 +17,13 @@ export type EraFilter =
 
 export type PassportFilter = 'all' | 'visited' | 'bucketList';
 
-export type MapStyleMode = 'hybrid' | 'roadmap';
+export type MapStyleMode = 'cinema-dark' | 'classic-atlas';
+
+export type CollectionId =
+  | 'shot-set-illusions'
+  | 'anime-japan'
+  | 'scifi-superhero'
+  | 'classic-80s-90s';
 
 export interface FilmingLocation {
   id: string;
@@ -33,6 +39,7 @@ export interface FilmingLocation {
   realCountry: string;
   continent: string;
   movieSetting: string;
+  fictionalLocation?: string;
   shotDiffersFromSet: boolean;
   isStandIn?: boolean;
   lat: number;
@@ -43,6 +50,7 @@ export interface FilmingLocation {
   wikidataImageUrl?: string;
   wikidataQid?: string;
   sceneStillUrl?: string;
+  proofImageUrl?: string;
   realLifePhotoUrl?: string;
   tmdbPosterUrl?: string | null;
   tmdbBackdropUrl?: string | null;
@@ -50,6 +58,10 @@ export interface FilmingLocation {
   tmdbRating?: number | null;
   isDynamicLookup?: boolean;
   isCommunityPin?: boolean;
+  isCommunity?: boolean;
+  communityRowId?: string;
+  submittedBy?: string;
+  submittedByUsername?: string | null;
   createdAt?: string;
 }
 

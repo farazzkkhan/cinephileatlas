@@ -1,13 +1,17 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookmarkCheck,
   Camera,
+  CheckCircle2,
   Columns2,
   Download,
   Eye,
   EyeOff,
+  Loader2,
   RotateCcw,
   Share2,
+  Sparkles,
   X,
 } from 'lucide-react';
 
@@ -17,6 +21,32 @@ interface RecreateShotModalProps {
   movieTitle: string;
   realSpot: string;
   movieStillUrl: string | null;
+  hasExistingRecreatedShot?: boolean;
+  onSaveToPassport?: (thumbnailDataUrl: string) => Promise<void> | void;
+}
+
+async function createCompactThumbnailDataUrl(sourceDataUrl: string): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Failed to load captured frame'));
+    image.src = sourceDataUrl;
+  });
+
+  const maxW = 480;
+  let { width, height } = img;
+  if (width > maxW) {
+    height = Math.round((height * maxW) / width);
+    width = maxW;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return sourceDataUrl;
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', 0.72);
 }
 
 export const RecreateShotModal = memo(function RecreateShotModal({
@@ -25,6 +55,8 @@ export const RecreateShotModal = memo(function RecreateShotModal({
   movieTitle,
   realSpot,
   movieStillUrl,
+  hasExistingRecreatedShot = false,
+  onSaveToPassport,
 }: RecreateShotModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -37,6 +69,9 @@ export const RecreateShotModal = memo(function RecreateShotModal({
   const [exportMode, setExportMode] = useState<'photo' | 'collage'>('collage');
   const [collageDataUrl, setCollageDataUrl] = useState<string | null>(null);
   const [collageUnavailable, setCollageUnavailable] = useState(false);
+
+  const [isSavingPassport, setIsSavingPassport] = useState(false);
+  const [savedToPassport, setSavedToPassport] = useState(false);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -76,6 +111,8 @@ export const RecreateShotModal = memo(function RecreateShotModal({
       setCapturedPhotoUrl(null);
       setCollageDataUrl(null);
       setCollageUnavailable(false);
+      setSavedToPassport(false);
+      setIsSavingPassport(false);
       return;
     }
 
@@ -110,7 +147,6 @@ export const RecreateShotModal = memo(function RecreateShotModal({
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // Draw cover-fitted image inside a panel
         const drawCover = (img: HTMLImageElement, offsetX: number) => {
           const imgRatio = img.width / img.height;
           const panelRatio = panelW / panelH;
@@ -132,7 +168,6 @@ export const RecreateShotModal = memo(function RecreateShotModal({
         drawCover(stillImg, 0);
         drawCover(userImg, panelW);
 
-        // Divider + labels
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(panelW - 2, 0, 4, panelH);
 
@@ -177,12 +212,27 @@ export const RecreateShotModal = memo(function RecreateShotModal({
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
     setCapturedPhotoUrl(dataUrl);
+    setSavedToPassport(false);
 
     if (movieStillUrl) {
       setExportMode('collage');
       void buildSideBySideCollage(dataUrl, movieStillUrl);
     } else {
       setExportMode('photo');
+    }
+  };
+
+  const handleSaveToPassport = async () => {
+    if (!onSaveToPassport || !capturedPhotoUrl || isSavingPassport || savedToPassport) return;
+    setIsSavingPassport(true);
+    try {
+      const source =
+        exportMode === 'collage' && collageDataUrl ? collageDataUrl : capturedPhotoUrl;
+      const thumb = await createCompactThumbnailDataUrl(source);
+      await onSaveToPassport(thumb);
+      setSavedToPassport(true);
+    } finally {
+      setIsSavingPassport(false);
     }
   };
 
@@ -247,7 +297,7 @@ export const RecreateShotModal = memo(function RecreateShotModal({
         </button>
       </div>
 
-      {/* Main Viewport: Live Camera or Captured Preview */}
+      {/* Main Viewport */}
       <div className="relative flex-1 overflow-hidden bg-slate-950 flex items-center justify-center">
         {cameraError ? (
           <div className="max-w-sm mx-auto p-6 text-center space-y-3">
@@ -328,29 +378,61 @@ export const RecreateShotModal = memo(function RecreateShotModal({
                 </div>
               )}
 
-              <div className="flex items-center justify-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setCapturedPhotoUrl(null);
                     setCollageDataUrl(null);
+                    setSavedToPassport(false);
                   }}
                   className="min-h-[46px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Retake</span>
                 </button>
+
+                {onSaveToPassport && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveToPassport()}
+                    disabled={isSavingPassport || savedToPassport}
+                    className={`min-h-[46px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      savedToPassport
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {isSavingPassport ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : savedToPassport ? (
+                      <CheckCircle2 className="w-4 h-4" />
+                    ) : hasExistingRecreatedShot ? (
+                      <BookmarkCheck className="w-4 h-4" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    <span>
+                      {savedToPassport
+                        ? 'Saved to Passport!'
+                        : hasExistingRecreatedShot
+                          ? 'Update Passport Shot'
+                          : 'Save to My Passport (+100 XP)'}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void handleShareOrDownload()}
-                  className="min-h-[46px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[46px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {typeof navigator.share === 'function' ? (
                     <Share2 className="w-4 h-4" />
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  <span>Save / Share Shot</span>
+                  <span>Save / Share</span>
                 </button>
               </div>
             </>

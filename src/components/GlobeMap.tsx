@@ -2,18 +2,87 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Map as GoogleMap, useMap, type MapMouseEvent } from '@vis.gl/react-google-maps';
 import { MarkerClusterer, SuperClusterAlgorithm } from '@googlemaps/markerclusterer';
 import type { ActiveTour, FilmingLocation, MapStyleMode, MediaType } from '../types/location';
+import { getMediaPinStyle, normalizeMediaType, type MediaGlyphKind } from '../utils/mediaPinStyle';
 
 export const GLOBE_CENTER = { lat: 22, lng: 10 };
 export const GLOBE_ZOOM = 2.4;
 const VIEWPORT_CULL_MIN_ZOOM = 6;
 
-type PinBadgeStatus = 'none' | 'visited' | 'bucket';
+const CINEMA_DARK_MAP_STYLES: google.maps.MapTypeStyle[] = [
+  { elementType: 'geometry', stylers: [{ color: '#0c1018' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#09090b' }] },
+  {
+    featureType: 'administrative',
+    elementType: 'geometry.stroke',
+    stylers: [{ color: '#27272a' }],
+  },
+  {
+    featureType: 'administrative.country',
+    elementType: 'labels.text.fill',
+    stylers: [{ color: '#cbd5e1' }],
+  },
+  {
+    featureType: 'administrative.locality',
+    elementType: 'labels.text.fill',
+    stylers: [{ color: '#e4e4e7' }],
+  },
+  {
+    featureType: 'landscape',
+    elementType: 'geometry',
+    stylers: [{ color: '#111622' }],
+  },
+  {
+    featureType: 'poi',
+    elementType: 'labels',
+    stylers: [{ visibility: 'off' }],
+  },
+  {
+    featureType: 'poi.park',
+    elementType: 'geometry',
+    stylers: [{ color: '#101d1b' }],
+  },
+  {
+    featureType: 'road',
+    elementType: 'geometry',
+    stylers: [{ color: '#1e293b' }],
+  },
+  {
+    featureType: 'road.highway',
+    elementType: 'geometry',
+    stylers: [{ color: '#273449' }],
+  },
+  {
+    featureType: 'road',
+    elementType: 'labels.text.fill',
+    stylers: [{ color: '#64748b' }],
+  },
+  {
+    featureType: 'transit',
+    elementType: 'geometry',
+    stylers: [{ color: '#172030' }],
+  },
+  {
+    featureType: 'water',
+    elementType: 'geometry',
+    stylers: [{ color: '#05080f' }],
+  },
+  {
+    featureType: 'water',
+    elementType: 'labels.text.fill',
+    stylers: [{ color: '#475569' }],
+  },
+];
+
+type PinBadgeStatus = 'none' | 'visited' | 'gps' | 'bucket';
+type CompareModeColor = 'none' | 'both' | 'friend' | 'you' | 'dimmed';
 
 interface GlobeMapProps {
   hasApiKey: boolean;
   locations: FilmingLocation[];
   selectedLocation: FilmingLocation | null;
   onSelectLocation: (location: FilmingLocation) => void;
+  onMapInteract?: () => void;
   mapStyle: MapStyleMode;
   flyToRequest: { location: FilmingLocation; nonce: number } | null;
   panToCoordsRequest: { lat: number; lng: number; zoom?: number; nonce: number } | null;
@@ -23,66 +92,117 @@ interface GlobeMapProps {
   pickedCoords: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
   visitedIds: string[];
+  gpsVerifiedIds: string[];
   bucketListIds: string[];
+  compareFriendVisitedIds: string[] | null;
   userLocation: { lat: number; lng: number } | null;
   activeTour: ActiveTour | null;
 }
 
 const iconCache = new Map<string, google.maps.Icon>();
+const markerMediaTypeMap = new WeakMap<object, MediaType>();
 
-function getPinColors(mediaType: MediaType, isSelected: boolean) {
-  if (mediaType === 'tv') {
-    return {
-      fill: isSelected ? '#1D4ED8' : '#2563EB',
-      inner: '#1E3A8A',
-    };
+function getPinColors(
+  rawMediaType: string | undefined,
+  isSelected: boolean,
+  compareMode: CompareModeColor
+) {
+  const style = getMediaPinStyle(rawMediaType);
+
+  if (compareMode === 'both') {
+    return { fill: isSelected ? '#15803D' : '#16A34A', inner: '#14532D', glyph: style.glyph };
   }
-  if (mediaType === 'anime') {
-    return {
-      fill: isSelected ? '#7E22CE' : '#9333EA',
-      inner: '#581C87',
-    };
+  if (compareMode === 'friend') {
+    return { fill: isSelected ? '#1D4ED8' : '#2563EB', inner: '#1E3A8A', glyph: style.glyph };
   }
+  if (compareMode === 'you') {
+    return { fill: isSelected ? '#D97706' : '#F59E0B', inner: '#92400E', glyph: style.glyph };
+  }
+  if (compareMode === 'dimmed') {
+    return { fill: '#52525B', inner: '#3F3F46', glyph: style.glyph };
+  }
+
   return {
-    fill: isSelected ? '#B91C1C' : '#EA4335',
-    inner: '#991B1B',
+    fill: isSelected ? style.selectedFill : style.fill,
+    inner: style.inner,
+    glyph: style.glyph,
   };
 }
 
+function getCategoryGlyphSvg(glyph: MediaGlyphKind, color: string): string {
+  switch (glyph) {
+    case 'tv':
+      // Crisp TV screen with antennas centered at (16, 16)
+      return `
+        <path d="M13.5 11.2L16 13.4l2.5-2.2" stroke="${color}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <rect x="11.2" y="13.4" width="9.6" height="6.6" rx="1.3" fill="${color}"/>
+        <rect x="12.5" y="14.7" width="7" height="4" rx="0.5" fill="#FFFFFF"/>
+      `;
+    case 'sparkle':
+      // Crisp 4-point anime sparkle/star centered at (16, 16)
+      return `
+        <path d="M16 10.6l1.35 3.85 3.85 1.35-3.85 1.35L16 21l-1.35-3.85-3.85-1.35 3.85-1.35z" fill="${color}"/>
+      `;
+    case 'gamepad':
+      // Crisp gamepad silhouette with D-pad & buttons centered at (16, 16)
+      return `
+        <path d="M12.2 13.4h7.6c1.2 0 2.1.9 2.3 2.1l.4 2.2c.15.9-.5 1.6-1.3 1.6-.55 0-1-.3-1.3-.8l-.65-1h-6.5l-.65 1c-.3.5-.75.8-1.3.8-.8 0-1.45-.7-1.3-1.6l.4-2.2c.2-1.2 1.1-2.1 2.3-2.1z" fill="${color}"/>
+        <path d="M12.3 15.6h2.2M13.4 14.5v2.2" stroke="#FFFFFF" stroke-width="1.15" stroke-linecap="round"/>
+        <circle cx="18.3" cy="15.2" r="0.7" fill="#FFFFFF"/>
+        <circle cx="19.5" cy="16.2" r="0.7" fill="#FFFFFF"/>
+      `;
+    case 'clapper':
+    default:
+      // Crisp film-clapper glyph centered at (16, 16)
+      return `
+        <rect x="11.4" y="14.4" width="9.2" height="5.6" rx="1" fill="${color}"/>
+        <path d="M11.4 13.8l9.2-2 .35 1.7-9.2 2z" fill="${color}"/>
+        <path d="M13 13.5l1.2 1.1M16 12.8l1.2 1.1M18.8 12.2l1.2 1.1" stroke="#FFFFFF" stroke-width="1.05" stroke-linecap="round"/>
+      `;
+  }
+}
+
 function getOrCreatePinIcon(
-  mediaType: MediaType,
+  rawMediaType: string | undefined,
   isSelected: boolean,
-  badge: PinBadgeStatus
+  badge: PinBadgeStatus,
+  compareMode: CompareModeColor
 ): google.maps.Icon {
-  const key = `${mediaType}:${isSelected ? 1 : 0}:${badge}`;
+  const mediaType = normalizeMediaType(rawMediaType);
+  const key = `${mediaType}:${isSelected ? 1 : 0}:${badge}:${compareMode}`;
   const cached = iconCache.get(key);
   if (cached) return cached;
 
-  const { fill, inner } = getPinColors(mediaType, isSelected);
-  const scale = isSelected ? 1.2 : 1;
-  const width = Math.round(32 * scale);
-  const height = Math.round(44 * scale);
+  const { fill, inner, glyph } = getPinColors(mediaType, isSelected, compareMode);
+  const scale = isSelected ? 1.22 : compareMode === 'dimmed' ? 0.85 : 1;
+  const width = Math.round(34 * scale);
+  const height = Math.round(46 * scale);
 
   const badgeSvg =
-    badge === 'visited'
+    badge === 'gps'
       ? `
-        <circle cx="26" cy="8" r="6.5" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.6"/>
-        <path d="M23 8.2l2 2 4-4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <circle cx="26" cy="8" r="7" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.6"/>
+        <path d="M26 4.2l1.1 2.2 2.4.35-1.75 1.7.4 2.4-2.15-1.15-2.15 1.15.4-2.4-1.75-1.7 2.4-.35z" fill="#FFFFFF"/>
       `
-      : badge === 'bucket'
+      : badge === 'visited'
         ? `
-          <circle cx="26" cy="8" r="6.5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.6"/>
-          <path d="M26 4.4l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.3z" fill="#FFFFFF"/>
+          <circle cx="26" cy="8" r="6.5" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.6"/>
+          <path d="M23 8.2l2 2 4-4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
         `
-        : '';
+        : badge === 'bucket'
+          ? `
+            <circle cx="26" cy="8" r="6.5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.6"/>
+            <path d="M24 5h4v6l-2-1.3L24 11V5z" fill="#FFFFFF"/>
+          `
+          : '';
 
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 36 46">
       <path d="M16 4C8.82 4 3 9.82 3 17c0 10.2 13 26 13 26s13-15.8 13-26C29 9.82 23.18 4 16 4z"
-            fill="${fill}" stroke="#FFFFFF" stroke-width="2"/>
-      <circle cx="16" cy="16.5" r="5" fill="#FFFFFF"/>
-      <circle cx="16" cy="16.5" r="2.2" fill="${inner}"/>
-      ${badgeSvg}
+            fill="${fill}" stroke="#FFFFFF" stroke-width="2.1"/>
+      <circle cx="16" cy="16" r="6.8" fill="#FFFFFF"/>
+      ${getCategoryGlyphSvg(glyph, inner)}
+      ${compareMode === 'none' ? badgeSvg : ''}
     </svg>
   `.trim();
 
@@ -132,11 +252,12 @@ function createUserLocationIcon(): google.maps.Icon {
 }
 
 function createTourStopIcon(stopNumber: number, isSelected: boolean): google.maps.Icon {
-  const bg = isSelected ? '#0F172A' : '#2563EB';
+  const bg = isSelected ? '#F59E0B' : '#2563EB';
+  const textColor = isSelected ? '#09090B' : '#FFFFFF';
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
       <circle cx="16" cy="16" r="14" fill="${bg}" stroke="#FFFFFF" stroke-width="2.5"/>
-      <text x="16" y="21" text-anchor="middle" fill="#FFFFFF" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="800">${stopNumber}</text>
+      <text x="16" y="21" text-anchor="middle" fill="${textColor}" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="800">${stopNumber}</text>
     </svg>
   `.trim();
 
@@ -174,6 +295,8 @@ interface ClusteredMarkersProps {
   locations: FilmingLocation[];
   selectedLocationId: string | null;
   onSelectLocation: (location: FilmingLocation) => void;
+  onMapInteract?: () => void;
+  mapStyle: MapStyleMode;
   flyToRequest: { location: FilmingLocation; nonce: number } | null;
   panToCoordsRequest: { lat: number; lng: number; zoom?: number; nonce: number } | null;
   resetNonce: number;
@@ -182,7 +305,9 @@ interface ClusteredMarkersProps {
   pickedCoords: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
   visitedIds: string[];
+  gpsVerifiedIds: string[];
   bucketListIds: string[];
+  compareFriendVisitedIds: string[] | null;
   userLocation: { lat: number; lng: number } | null;
   activeTour: ActiveTour | null;
 }
@@ -191,6 +316,8 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
   locations,
   selectedLocationId,
   onSelectLocation,
+  onMapInteract,
+  mapStyle,
   flyToRequest,
   panToCoordsRequest,
   resetNonce,
@@ -199,7 +326,9 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
   pickedCoords,
   onPickCoords,
   visitedIds,
+  gpsVerifiedIds,
   bucketListIds,
+  compareFriendVisitedIds,
   userLocation,
   activeTour,
 }: ClusteredMarkersProps) {
@@ -220,27 +349,141 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
   selectedIdRef.current = selectedLocationId;
 
   const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
+  const gpsSet = useMemo(() => new Set(gpsVerifiedIds), [gpsVerifiedIds]);
   const bucketSet = useMemo(() => new Set(bucketListIds), [bucketListIds]);
+  const friendVisitedSet = useMemo(
+    () => (compareFriendVisitedIds ? new Set(compareFriendVisitedIds) : null),
+    [compareFriendVisitedIds]
+  );
 
   const visitedSetRef = useRef(visitedSet);
   visitedSetRef.current = visitedSet;
-
+  const gpsSetRef = useRef(gpsSet);
+  gpsSetRef.current = gpsSet;
   const bucketSetRef = useRef(bucketSet);
   bucketSetRef.current = bucketSet;
+  const friendSetRef = useRef(friendVisitedSet);
+  friendSetRef.current = friendVisitedSet;
 
   const onSelectRef = useRef(onSelectLocation);
   onSelectRef.current = onSelectLocation;
 
+  const onMapInteractRef = useRef(onMapInteract);
+  onMapInteractRef.current = onMapInteract;
+
+  const lastPinClickAtRef = useRef<number>(0);
+  const touchCollapseTimerRef = useRef<number | null>(null);
+  const touchStartPtRef = useRef<{ x: number; y: number } | null>(null);
+  const userInteractedDuringFlyRef = useRef<boolean>(false);
+
   const onPickCoordsRef = useRef(onPickCoords);
   onPickCoordsRef.current = onPickCoords;
 
-  const getBadgeForId = useCallback((id: string): PinBadgeStatus => {
-    if (visitedSetRef.current.has(id)) return 'visited';
-    if (bucketSetRef.current.has(id)) return 'bucket';
-    return 'none';
-  }, []);
+  // Instant collapse to peek on mobile when the user touches, drags, or clicks the map
+  useEffect(() => {
+    if (!map) return;
+    const mapDiv = map.getDiv();
 
-  // Initialize MarkerClusterer once map is ready
+    const triggerCollapse = () => {
+      if (touchCollapseTimerRef.current !== null) {
+        window.clearTimeout(touchCollapseTimerRef.current);
+        touchCollapseTimerRef.current = null;
+      }
+      userInteractedDuringFlyRef.current = true;
+      onMapInteractRef.current?.();
+    };
+
+    const dragListener = map.addListener('dragstart', triggerCollapse);
+    const clickListener = map.addListener('click', () => {
+      if (Date.now() - lastPinClickAtRef.current < 260) return;
+      triggerCollapse();
+    });
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        triggerCollapse();
+        return;
+      }
+      const t = e.touches[0];
+      if (!t) return;
+      touchStartPtRef.current = { x: t.clientX, y: t.clientY };
+
+      if (touchCollapseTimerRef.current !== null) {
+        window.clearTimeout(touchCollapseTimerRef.current);
+      }
+      // Short debounce only so tapping another pin does not flash-collapse before marker.click fires
+      touchCollapseTimerRef.current = window.setTimeout(() => {
+        touchCollapseTimerRef.current = null;
+        if (Date.now() - lastPinClickAtRef.current < 260) return;
+        triggerCollapse();
+      }, 120);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const start = touchStartPtRef.current;
+      const t = e.touches[0];
+      if (!start || !t) return;
+      if (Math.hypot(t.clientX - start.x, t.clientY - start.y) >= 4) {
+        touchStartPtRef.current = null;
+        triggerCollapse();
+      }
+    };
+
+    const handleTouchEnd = () => {
+      touchStartPtRef.current = null;
+    };
+
+    mapDiv.addEventListener('touchstart', handleTouchStart, { passive: true });
+    mapDiv.addEventListener('touchmove', handleTouchMove, { passive: true });
+    mapDiv.addEventListener('touchend', handleTouchEnd, { passive: true });
+
+    return () => {
+      google.maps.event.removeListener(dragListener);
+      google.maps.event.removeListener(clickListener);
+      if (touchCollapseTimerRef.current !== null) {
+        window.clearTimeout(touchCollapseTimerRef.current);
+      }
+      mapDiv.removeEventListener('touchstart', handleTouchStart);
+      mapDiv.removeEventListener('touchmove', handleTouchMove);
+      mapDiv.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [map]);
+
+  // Apply Cinema Dark vs Classic Atlas map style cleanly
+  useEffect(() => {
+    if (!map) return;
+    if (mapStyle === 'cinema-dark') {
+      map.setMapTypeId('roadmap');
+      map.setOptions({ styles: CINEMA_DARK_MAP_STYLES });
+    } else {
+      map.setMapTypeId('hybrid');
+      map.setOptions({ styles: null });
+    }
+  }, [map, mapStyle]);
+
+  const getVisualStateForId = useCallback(
+    (id: string): { badge: PinBadgeStatus; compare: CompareModeColor } => {
+      const fSet = friendSetRef.current;
+      if (fSet) {
+        const you = visitedSetRef.current.has(id);
+        const friend = fSet.has(id);
+        const compare: CompareModeColor =
+          you && friend ? 'both' : friend ? 'friend' : you ? 'you' : 'dimmed';
+        return { badge: 'none', compare };
+      }
+
+      const badge: PinBadgeStatus = gpsSetRef.current.has(id)
+        ? 'gps'
+        : visitedSetRef.current.has(id)
+          ? 'visited'
+          : bucketSetRef.current.has(id)
+            ? 'bucket'
+            : 'none';
+      return { badge, compare: 'none' };
+    },
+    []
+  );
+
   useEffect(() => {
     if (!map) return;
 
@@ -251,12 +494,24 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
         radius: 65,
       }),
       renderer: {
-        render: ({ count, position }) => {
+        render: ({ count, position, markers }) => {
           const size = count >= 100 ? 48 : count >= 10 ? 42 : 36;
           const fontSize = count >= 100 ? 13 : 14;
+
+          let clusterColor = '#E11D48';
+          if (markers && markers.length > 0) {
+            const firstType = markerMediaTypeMap.get(markers[0]);
+            if (
+              firstType &&
+              markers.every((m) => markerMediaTypeMap.get(m) === firstType)
+            ) {
+              clusterColor = getMediaPinStyle(firstType).fill;
+            }
+          }
+
           const svg = `
             <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 44 44">
-              <circle cx="22" cy="22" r="20" fill="#EA4335" fill-opacity="0.93" stroke="#FFFFFF" stroke-width="3"/>
+              <circle cx="22" cy="22" r="20" fill="${clusterColor}" fill-opacity="0.94" stroke="#FFFFFF" stroke-width="3"/>
               <text x="22" y="27" text-anchor="middle" fill="#FFFFFF" font-family="Inter, Arial, sans-serif" font-size="${fontSize}" font-weight="700">${count}</text>
             </svg>
           `.trim();
@@ -268,6 +523,7 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
               scaledSize: new google.maps.Size(size, size),
               anchor: new google.maps.Point(size / 2, size / 2),
             },
+            optimized: false,
             zIndex: 1000 + Math.min(count, 999),
           });
         },
@@ -308,7 +564,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     };
   }, [map]);
 
-  // Sync visible markers to MarkerClusterer (viewport-culled when zoomed in)
   const syncClusteredMarkers = useCallback(
     (force = false) => {
       const clusterer = clustererRef.current;
@@ -343,30 +598,39 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
       const visibleMarkers: google.maps.Marker[] = [];
 
       for (const loc of visibleLocations) {
-        const mediaType = loc.mediaType ?? 'movie';
+        const mediaType = normalizeMediaType(loc.mediaType);
         const isSelected = loc.id === activeId;
-        const badge = getBadgeForId(loc.id);
-        const desiredKey = `${mediaType}:${isSelected ? 1 : 0}:${badge}`;
+        const { badge, compare } = getVisualStateForId(loc.id);
+        const desiredKey = `${mediaType}:${isSelected ? 1 : 0}:${badge}:${compare}`;
 
         let marker = pool.get(loc.id);
         if (!marker) {
           marker = new google.maps.Marker({
             position: { lat: loc.lat, lng: loc.lng },
             title: `${loc.movieTitle} — ${loc.realSpot}`,
-            icon: getOrCreatePinIcon(mediaType, isSelected, badge),
-            zIndex: isSelected ? 999 : 10,
-            optimized: true,
+            icon: getOrCreatePinIcon(mediaType, isSelected, badge, compare),
+            zIndex: isSelected ? 999 : compare !== 'none' && compare !== 'dimmed' ? 500 : 10,
+            optimized: false,
           });
           marker.addListener('click', () => {
+            if (touchCollapseTimerRef.current !== null) {
+              window.clearTimeout(touchCollapseTimerRef.current);
+              touchCollapseTimerRef.current = null;
+            }
+            lastPinClickAtRef.current = Date.now();
             onSelectRef.current(loc);
           });
+          markerMediaTypeMap.set(marker, mediaType);
           pool.set(loc.id, marker);
           metaMap.set(loc.id, { loc, iconKey: desiredKey });
         } else {
+          markerMediaTypeMap.set(marker, mediaType);
           const prevMeta = metaMap.get(loc.id);
           if (prevMeta?.iconKey !== desiredKey) {
-            marker.setIcon(getOrCreatePinIcon(mediaType, isSelected, badge));
-            marker.setZIndex(isSelected ? 999 : 10);
+            marker.setIcon(getOrCreatePinIcon(mediaType, isSelected, badge, compare));
+            marker.setZIndex(
+              isSelected ? 999 : compare !== 'none' && compare !== 'dimmed' ? 500 : 10
+            );
             metaMap.set(loc.id, { loc, iconKey: desiredKey });
           }
         }
@@ -376,15 +640,13 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
       clusterer.clearMarkers();
       clusterer.addMarkers(visibleMarkers);
     },
-    [map, getBadgeForId]
+    [map, getVisualStateForId]
   );
 
-  // Re-sync when filtered dataset changes
   useEffect(() => {
     syncClusteredMarkers(true);
   }, [locations, syncClusteredMarkers]);
 
-  // Listen to map idle for smooth viewport bounds culling
   useEffect(() => {
     if (!map) return;
     const listener = map.addListener('idle', () => {
@@ -395,7 +657,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     };
   }, [map, syncClusteredMarkers]);
 
-  // O(1)/incremental icon update when selection or Visited/Bucket List status changes
   useEffect(() => {
     const pool = markerPoolRef.current;
     const metaMap = markerMetaRef.current;
@@ -403,19 +664,20 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     pool.forEach((marker, id) => {
       const meta = metaMap.get(id);
       if (!meta) return;
-      const mediaType = meta.loc.mediaType ?? 'movie';
+      const mediaType = normalizeMediaType(meta.loc.mediaType);
       const isSelected = id === selectedLocationId;
-      const badge = getBadgeForId(id);
-      const desiredKey = `${mediaType}:${isSelected ? 1 : 0}:${badge}`;
+      const { badge, compare } = getVisualStateForId(id);
+      const desiredKey = `${mediaType}:${isSelected ? 1 : 0}:${badge}:${compare}`;
       if (meta.iconKey !== desiredKey) {
-        marker.setIcon(getOrCreatePinIcon(mediaType, isSelected, badge));
-        marker.setZIndex(isSelected ? 999 : 10);
+        marker.setIcon(getOrCreatePinIcon(mediaType, isSelected, badge, compare));
+        marker.setZIndex(
+          isSelected ? 999 : compare !== 'none' && compare !== 'dimmed' ? 500 : 10
+        );
         metaMap.set(id, { loc: meta.loc, iconKey: desiredKey });
       }
     });
-  }, [selectedLocationId, visitedSet, bucketSet, getBadgeForId]);
+  }, [selectedLocationId, visitedSet, gpsSet, bucketSet, friendVisitedSet, getVisualStateForId]);
 
-  // Blue pulsing user location dot
   useEffect(() => {
     if (!map) return;
 
@@ -438,7 +700,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     }
   }, [map, userLocation]);
 
-  // Active Walking Tour dashed polyline + numbered stop badges
   useEffect(() => {
     if (!map) return;
 
@@ -459,7 +720,7 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     const lineSymbol: google.maps.Symbol = {
       path: 'M 0,-1 0,1',
       strokeOpacity: 1,
-      strokeColor: '#2563EB',
+      strokeColor: '#3B82F6',
       scale: 3.5,
     };
 
@@ -480,6 +741,11 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
         zIndex: 1950,
       });
       m.addListener('click', () => {
+        if (touchCollapseTimerRef.current !== null) {
+          window.clearTimeout(touchCollapseTimerRef.current);
+          touchCollapseTimerRef.current = null;
+        }
+        lastPinClickAtRef.current = Date.now();
         onSelectRef.current(stop);
       });
       return m;
@@ -487,7 +753,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
 
     tourMarkersRef.current = stopMarkers;
 
-    // Fit bounds nicely when tour starts or changes stops
     if (activeTour.stops.length >= 2) {
       const bounds = new google.maps.LatLngBounds();
       activeTour.stops.forEach((s) => bounds.extend({ lat: s.lat, lng: s.lng }));
@@ -498,7 +763,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     }
   }, [map, activeTour?.id, activeTour?.stops]);
 
-  // Update active stop badge highlight when selection changes inside an active tour
   useEffect(() => {
     if (!activeTour || tourMarkersRef.current.length === 0) return;
     activeTour.stops.forEach((stop, idx) => {
@@ -509,7 +773,6 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     });
   }, [activeTour, selectedLocationId]);
 
-  // Draggable Picker Marker
   useEffect(() => {
     if (!map) return;
 
@@ -541,40 +804,80 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
     }
   }, [map, isPickingOnMap, pickedCoords]);
 
-  // Smooth fly-to camera when a location is requested
   useEffect(() => {
     if (!map || !flyToRequest) return;
+    let cancelled = false;
+    let offsetApplied = false;
+    userInteractedDuringFlyRef.current = false;
+
     const { lat, lng } = flyToRequest.location;
+    const isMobileViewport = () =>
+      typeof window !== 'undefined' && window.innerWidth < 768;
+
+    const applyMobileHalfSheetOffset = () => {
+      if (offsetApplied || cancelled || userInteractedDuringFlyRef.current) return;
+      if (!isMobileViewport()) return;
+      offsetApplied = true;
+      map.panBy(0, Math.round(window.innerHeight * 0.22));
+    };
+
     map.panTo({ lat, lng });
 
     const currentZoom = map.getZoom() ?? GLOBE_ZOOM;
     if (currentZoom < 14) {
+      let idleListener: google.maps.MapsEventListener | null = null;
+      let fallbackTimer: number | null = null;
+
       const timer = window.setTimeout(() => {
+        if (cancelled || userInteractedDuringFlyRef.current) return;
+        map.setCenter({ lat, lng });
         map.setZoom(16);
+
+        if (isMobileViewport()) {
+          idleListener = google.maps.event.addListenerOnce(map, 'idle', () => {
+            applyMobileHalfSheetOffset();
+          });
+          fallbackTimer = window.setTimeout(applyMobileHalfSheetOffset, 320);
+        }
       }, 240);
-      return () => window.clearTimeout(timer);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+        if (idleListener) google.maps.event.removeListener(idleListener);
+      };
+    } else if (isMobileViewport()) {
+      const idleListener = google.maps.event.addListenerOnce(map, 'idle', () => {
+        applyMobileHalfSheetOffset();
+      });
+      const fallbackTimer = window.setTimeout(() => {
+        google.maps.event.removeListener(idleListener);
+        applyMobileHalfSheetOffset();
+      }, 260);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(fallbackTimer);
+        google.maps.event.removeListener(idleListener);
+      };
     }
   }, [map, flyToRequest]);
 
-  // Pan to coordinates (address lookup or user geolocation)
   useEffect(() => {
     if (!map || !panToCoordsRequest) return;
     map.panTo({ lat: panToCoordsRequest.lat, lng: panToCoordsRequest.lng });
-    const targetZoom = panToCoordsRequest.zoom ?? 15;
-    const currentZoom = map.getZoom() ?? GLOBE_ZOOM;
-    if (currentZoom < targetZoom) {
-      map.setZoom(targetZoom);
+    if (panToCoordsRequest.zoom !== undefined) {
+      map.setZoom(panToCoordsRequest.zoom);
     }
   }, [map, panToCoordsRequest]);
 
-  // Reset to global world view
   useEffect(() => {
     if (!map || resetNonce === 0) return;
     map.setZoom(GLOBE_ZOOM);
     map.panTo(GLOBE_CENTER);
   }, [map, resetNonce]);
 
-  // Custom +/- zoom buttons
   useEffect(() => {
     if (!map || !zoomDeltaRequest) return;
     const current = map.getZoom() ?? GLOBE_ZOOM;
@@ -585,37 +888,45 @@ const ClusteredMarkers = memo(function ClusteredMarkers({
   return null;
 });
 
-/**
- * Lightweight clustered preview globe rendered when VITE_GOOGLE_MAPS_API_KEY is missing.
- */
 const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
   locations,
   selectedLocationId,
   onSelectLocation,
+  onMapInteract,
   mapStyle,
   isPickingOnMap,
   pickedCoords,
   onPickCoords,
   visitedIds,
+  gpsVerifiedIds,
   bucketListIds,
+  compareFriendVisitedIds,
   userLocation,
   activeTour,
 }: {
   locations: FilmingLocation[];
   selectedLocationId: string | null;
   onSelectLocation: (loc: FilmingLocation) => void;
+  onMapInteract?: () => void;
   mapStyle: MapStyleMode;
   isPickingOnMap: boolean;
   pickedCoords: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
   visitedIds: string[];
+  gpsVerifiedIds: string[];
   bucketListIds: string[];
+  compareFriendVisitedIds: string[] | null;
   userLocation: { lat: number; lng: number } | null;
   activeTour: ActiveTour | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
+  const gpsSet = useMemo(() => new Set(gpsVerifiedIds), [gpsVerifiedIds]);
   const bucketSet = useMemo(() => new Set(bucketListIds), [bucketListIds]);
+  const friendSet = useMemo(
+    () => (compareFriendVisitedIds ? new Set(compareFriendVisitedIds) : null),
+    [compareFriendVisitedIds]
+  );
 
   const clusteredCells = useMemo(() => {
     const cells = new Map<
@@ -666,18 +977,19 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
     <div
       ref={containerRef}
       onClick={handlePreviewClick}
+      onTouchStart={() => {
+        if (!isPickingOnMap) onMapInteract?.();
+      }}
       className={`relative w-full h-full overflow-hidden transition-colors duration-500 ${
         isPickingOnMap ? 'cursor-crosshair' : ''
       } ${
-        mapStyle === 'hybrid'
-          ? 'bg-[radial-gradient(circle_at_50%_45%,#132a4a_0%,#091324_55%,#04070f_100%)]'
-          : 'bg-[radial-gradient(circle_at_50%_45%,#e2e8f0_0%,#cbd5e1_65%,#94a3b8_100%)]'
+        mapStyle === 'cinema-dark'
+          ? 'bg-[radial-gradient(circle_at_50%_45%,#18181b_0%,#09090b_60%,#030305_100%)]'
+          : 'bg-[radial-gradient(circle_at_50%_45%,#132a4a_0%,#091324_55%,#04070f_100%)]'
       }`}
     >
       <svg
-        className={`absolute inset-0 w-full h-full pointer-events-none ${
-          mapStyle === 'hybrid' ? 'opacity-20' : 'opacity-35'
-        }`}
+        className="absolute inset-0 w-full h-full pointer-events-none opacity-20"
         viewBox="0 0 1000 500"
         preserveAspectRatio="none"
       >
@@ -688,7 +1000,7 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
             y1={y}
             x2="1000"
             y2={y}
-            stroke={mapStyle === 'hybrid' ? '#60a5fa' : '#475569'}
+            stroke={mapStyle === 'cinema-dark' ? '#f59e0b' : '#60a5fa'}
             strokeWidth={y === 250 ? '1.2' : '0.6'}
             strokeDasharray={y === 250 ? undefined : '4 4'}
           />
@@ -700,12 +1012,11 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
             y1="0"
             x2={x}
             y2="500"
-            stroke={mapStyle === 'hybrid' ? '#60a5fa' : '#475569'}
+            stroke={mapStyle === 'cinema-dark' ? '#f59e0b' : '#60a5fa'}
             strokeWidth={x === 500 ? '1.2' : '0.6'}
             strokeDasharray={x === 500 ? undefined : '4 4'}
           />
         ))}
-        {/* Tour dashed route in preview fallback */}
         {activeTour && activeTour.stops.length >= 2 && (
           <polyline
             fill="none"
@@ -723,8 +1034,17 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
         const leftPct = ((cell.lng + 180) / 360) * 100;
         const topPct = ((90 - cell.lat) / 180) * 100;
         const isSelected = cell.primary.id === selectedLocationId;
-        const mediaType = cell.primary.mediaType ?? 'movie';
-        const { fill } = getPinColors(mediaType, isSelected);
+        const mediaType = normalizeMediaType(cell.primary.mediaType);
+
+        let compare: CompareModeColor = 'none';
+        if (friendSet) {
+          const you = visitedSet.has(cell.primary.id);
+          const friend = friendSet.has(cell.primary.id);
+          compare = you && friend ? 'both' : friend ? 'friend' : you ? 'you' : 'dimmed';
+        }
+
+        const { fill } = getPinColors(mediaType, isSelected, compare);
+        const isGps = gpsSet.has(cell.primary.id);
         const isVisited = visitedSet.has(cell.primary.id);
         const isBucket = bucketSet.has(cell.primary.id);
 
@@ -732,6 +1052,7 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
           <button
             key={cell.key}
             type="button"
+            onTouchStart={(e) => e.stopPropagation()}
             onClick={(e) => {
               if (isPickingOnMap) return;
               e.stopPropagation();
@@ -763,10 +1084,13 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
                   />
                   <circle cx="16" cy="14.5" r="5" fill="#FFFFFF" />
                 </svg>
-                {isVisited && (
+                {compare === 'none' && isGps && (
+                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-400 border border-white" />
+                )}
+                {compare === 'none' && !isGps && isVisited && (
                   <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-600 border border-white" />
                 )}
-                {!isVisited && isBucket && (
+                {compare === 'none' && !isVisited && isBucket && (
                   <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-500 border border-white" />
                 )}
               </div>
@@ -775,7 +1099,6 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
         );
       })}
 
-      {/* Numbered tour stops in preview fallback */}
       {activeTour?.stops.map((stop, idx) => (
         <button
           key={`tour-${stop.id}`}
@@ -791,7 +1114,6 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
         </button>
       ))}
 
-      {/* User pulsing blue dot in preview fallback */}
       {userLocation && (
         <div
           style={{
@@ -805,7 +1127,6 @@ const PreviewFallbackGlobe = memo(function PreviewFallbackGlobe({
         </div>
       )}
 
-      {/* Dropped picker marker in fallback mode */}
       {isPickingOnMap && pickedCoords && (
         <div
           style={{
@@ -835,6 +1156,7 @@ export const GlobeMap = memo(function GlobeMap({
   locations,
   selectedLocation,
   onSelectLocation,
+  onMapInteract,
   mapStyle,
   flyToRequest,
   panToCoordsRequest,
@@ -844,7 +1166,9 @@ export const GlobeMap = memo(function GlobeMap({
   pickedCoords,
   onPickCoords,
   visitedIds,
+  gpsVerifiedIds,
   bucketListIds,
+  compareFriendVisitedIds,
   userLocation,
   activeTour,
 }: GlobeMapProps) {
@@ -867,12 +1191,15 @@ export const GlobeMap = memo(function GlobeMap({
         locations={locations}
         selectedLocationId={selectedId}
         onSelectLocation={onSelectLocation}
+        onMapInteract={onMapInteract}
         mapStyle={mapStyle}
         isPickingOnMap={isPickingOnMap}
         pickedCoords={pickedCoords}
         onPickCoords={onPickCoords}
         visitedIds={visitedIds}
+        gpsVerifiedIds={gpsVerifiedIds}
         bucketListIds={bucketListIds}
+        compareFriendVisitedIds={compareFriendVisitedIds}
         userLocation={userLocation}
         activeTour={activeTour}
       />
@@ -885,7 +1212,7 @@ export const GlobeMap = memo(function GlobeMap({
       defaultZoom={GLOBE_ZOOM}
       minZoom={2}
       maxZoom={20}
-      mapTypeId={mapStyle}
+      mapTypeId="roadmap"
       disableDefaultUI={true}
       gestureHandling="greedy"
       clickableIcons={false}
@@ -900,6 +1227,8 @@ export const GlobeMap = memo(function GlobeMap({
         locations={locations}
         selectedLocationId={selectedId}
         onSelectLocation={onSelectLocation}
+        onMapInteract={onMapInteract}
+        mapStyle={mapStyle}
         flyToRequest={flyToRequest}
         panToCoordsRequest={panToCoordsRequest}
         resetNonce={resetNonce}
@@ -908,7 +1237,9 @@ export const GlobeMap = memo(function GlobeMap({
         pickedCoords={pickedCoords}
         onPickCoords={onPickCoords}
         visitedIds={visitedIds}
+        gpsVerifiedIds={gpsVerifiedIds}
         bucketListIds={bucketListIds}
+        compareFriendVisitedIds={compareFriendVisitedIds}
         userLocation={userLocation}
         activeTour={activeTour}
       />

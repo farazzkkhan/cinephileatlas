@@ -49,7 +49,7 @@ export async function fetchTmdbMovieMetadata(
   mediaType: MediaType = 'movie'
 ): Promise<TmdbMovieMetadata> {
   const apiKey = import.meta.env.VITE_TMDB_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey || mediaType === 'game') {
     return {
       posterUrl: null,
       backdropUrl: null,

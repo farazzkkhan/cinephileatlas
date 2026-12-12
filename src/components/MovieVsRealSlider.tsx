@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Columns2, MoveHorizontal, SlidersHorizontal } from 'lucide-react';
+import type { MediaType } from '../types/location';
 
 interface MovieVsRealSliderProps {
   movieStillUrl: string | null;
   realLifeUrl: string | null;
   movieTitle: string;
   realSpot: string;
+  mediaType?: MediaType;
 }
 
 export function MovieVsRealSlider({
@@ -13,6 +15,7 @@ export function MovieVsRealSlider({
   realLifeUrl,
   movieTitle,
   realSpot,
+  mediaType = 'movie',
 }: MovieVsRealSliderProps) {
   const [sliderPercent, setSliderPercent] = useState(50);
   const [viewMode, setViewMode] = useState<'slider' | 'side-by-side'>('slider');
@@ -68,11 +71,15 @@ export function MovieVsRealSlider({
     return null;
   }
 
+  const isGame = mediaType === 'game';
+  const sectionHeading = isGame ? 'In-Game vs. Real Life' : 'Movie vs. Real Life';
+  const leftLabel = isGame ? 'In-Game' : 'In the Movie';
+
   return (
     <div className="mt-4">
       <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-          Movie vs. Real Life
+        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+          {sectionHeading}
         </span>
 
         <button
@@ -106,7 +113,7 @@ export function MovieVsRealSlider({
               className="w-full h-full object-cover"
             />
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-xs text-white text-[10px] font-semibold">
-              In the Movie
+              {leftLabel}
             </span>
           </div>
           <div className="relative h-36 rounded-xl overflow-hidden bg-slate-900 border border-slate-200">

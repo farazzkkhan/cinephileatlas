@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@googlemaps/markerclusterer": "^2.5.3",
+    "@supabase/supabase-js": "^2.120.0",
     "@vis.gl/react-google-maps": "^1.5.2",
     "firebase": "^13.4.0",
     "lucide-react": "^0.468.0",

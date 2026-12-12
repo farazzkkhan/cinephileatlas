@@ -12,6 +12,7 @@ import {
 import { getDownloadURL, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
 import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
 import { compressProofImageToDataUrl, dataUrlToBlob } from '../utils/imageCompression';
+import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 
 export interface NewLocationSubmissionInput {
   movieTitle: string;
@@ -19,6 +20,7 @@ export interface NewLocationSubmissionInput {
   mediaType: MediaType;
   accessStatus: AccessStatus;
   visitorTip: string;
+  youtubeTrailerUrl?: string;
   genre: string;
   realLocationName: string;
   movieSetting: string;
@@ -253,30 +255,30 @@ class SubmissionsService {
       sceneStillUrl = await getDownloadURL(storageRef);
     }
 
+    const normalizedMedia = normalizeMediaType(input.mediaType);
+    const pinStyle = getMediaPinStyle(normalizedMedia);
+
     const newLocation: FilmingLocation = {
       id,
       movieTitle: input.movieTitle.trim(),
       releaseYear: input.releaseYear,
-      mediaType: input.mediaType,
+      mediaType: normalizedMedia,
       accessStatus: input.accessStatus,
       visitorTip: input.visitorTip.trim() || undefined,
+      youtubeTrailerUrl: input.youtubeTrailerUrl?.trim() || undefined,
       genres: [input.genre],
       realSpot,
       realCity,
       realCountry,
       continent: 'Community',
       movieSetting: input.movieSetting.trim(),
+      fictionalLocation: normalizedMedia === 'game' ? input.movieSetting.trim() : undefined,
       shotDiffersFromSet: input.shotDiffersFromSet,
       isStandIn: input.shotDiffersFromSet,
       lat: Number(input.lat.toFixed(5)),
       lng: Number(input.lng.toFixed(5)),
       sceneNote: input.sceneNote.trim(),
-      posterAccent:
-        input.mediaType === 'tv'
-          ? '#2563EB'
-          : input.mediaType === 'anime'
-            ? '#9333EA'
-            : '#DC2626',
+      posterAccent: pinStyle.fill,
       sceneStillUrl,
       isCommunityPin: true,
       createdAt,

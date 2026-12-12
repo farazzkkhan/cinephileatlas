@@ -1,0 +1,120 @@
+-- CinephileAtlas Supabase Schema Reference
+-- Run this in your Supabase SQL Editor if your project tables are not yet provisioned.
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique,
+  display_name text,
+  avatar_url text,
+  home_city text,
+  xp integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.passport_entries (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  location_id text not null,
+  is_visited boolean not null default false,
+  is_bucket_list boolean not null default false,
+  gps_verified boolean not null default false,
+  recreated_photo_url text,
+  city text not null default '',
+  visited_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, location_id)
+);
+
+create table if not exists public.user_badges (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  badge_id text not null,
+  earned_at timestamptz not null default now(),
+  primary key (user_id, badge_id)
+);
+
+create table if not exists public.friendships (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references public.profiles(id) on delete cascade,
+  addressee_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null check (status in ('pending', 'accepted', 'declined')) default 'pending',
+  created_at timestamptz not null default now(),
+  unique (requester_id, addressee_id)
+);
+
+-- Enable RLS
+alter table public.profiles enable row level security;
+alter table public.passport_entries enable row level security;
+alter table public.user_badges enable row level security;
+alter table public.friendships enable row level security;
+
+-- Public read access for leaderboards & friend profiles
+create policy "Public profiles readable by all" on public.profiles for select using (true);
+create policy "Users manage own profile" on public.profiles for all using (auth.uid() = id);
+
+create policy "Passport entries readable for city leaderboards & compare" on public.passport_entries for select using (true);
+create policy "Users manage own passport entries" on public.passport_entries for all using (auth.uid() = user_id);
+
+create policy "User badges readable by all" on public.user_badges for select using (true);
+create policy "Users manage own badges" on public.user_badges for all using (auth.uid() = user_id);
+
+create policy "Users see own friendships" on public.friendships for select using (auth.uid() = requester_id or auth.uid() = addressee_id);
+create policy "Users create friend requests" on public.friendships for insert with check (auth.uid() = requester_id);
+create policy "Users update own friendships" on public.friendships for update using (auth.uid() = requester_id or auth.uid() = addressee_id);
+create policy "Users delete own friendships" on public.friendships for delete using (auth.uid() = requester_id or auth.uid() = addressee_id);
+
+-- Daily Challenge (1 attempt per user per UTC day; XP added via DB trigger)
+create table if not exists public.daily_challenge_attempts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  challenge_date date not null,
+  location_id text not null,
+  distance_km numeric not null,
+  xp_earned integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (user_id, challenge_date)
+);
+
+alter table public.daily_challenge_attempts enable row level security;
+create policy "Daily attempt counts readable by all" on public.daily_challenge_attempts for select using (true);
+create policy "Users insert own daily attempts" on public.daily_challenge_attempts for insert with check (auth.uid() = user_id);
+
+
+-- Global Community Filming Locations & Screenshot Storage
+create table if not exists public.community_locations (
+  id uuid primary key default gen_random_uuid(),
+  movie_title text not null,
+  release_year integer not null,
+  media_type text not null default 'movie',
+  genre text not null default 'Action',
+  real_spot text not null,
+  real_city text not null default '',
+  real_country text not null default '',
+  continent text not null default 'Community',
+  movie_setting text not null default '',
+  fictional_location text,
+  shot_differs_from_set boolean not null default false,
+  lat double precision not null,
+  lng double precision not null,
+  scene_note text not null default '',
+  access_status text not null default 'public',
+  visitor_tip text,
+  youtube_trailer_url text,
+  proof_image_url text not null,
+  submitted_by uuid not null references public.profiles(id) on delete cascade,
+  submitted_by_username text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.community_locations enable row level security;
+create policy "Community locations readable by all" on public.community_locations for select using (true);
+create policy "Authenticated users insert own community locations" on public.community_locations for insert with check (auth.uid() = submitted_by);
+create policy "Authors delete own community locations" on public.community_locations for delete using (auth.uid() = submitted_by);
+
+-- Storage bucket for proof screenshots (public read, authenticated upload/delete in own folder)
+insert into storage.buckets (id, name, public)
+values ('location-proofs', 'location-proofs', true)
+on conflict (id) do nothing;
+
+create policy "Public read access for location proofs" on storage.objects for select using (bucket_id = 'location-proofs');
+create policy "Authenticated users upload own location proofs" on storage.objects for insert with check (bucket_id = 'location-proofs' and auth.uid()::text = (storage.foldername(name))[1]);
+create policy "Users delete own location proofs" on storage.objects for delete using (bucket_id = 'location-proofs' and auth.uid()::text = (storage.foldername(name))[1]);
