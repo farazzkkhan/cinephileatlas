@@ -34,6 +34,7 @@ interface AddLocationModalProps {
   onCoordsPicked: (coords: { lat: number; lng: number }, panMap?: boolean) => void;
   onClose: () => void;
   onLocationSubmitted: (location: FilmingLocation) => void;
+  onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
 const GENRE_OPTIONS = [
@@ -60,6 +61,7 @@ export const AddLocationModal = memo(function AddLocationModal({
   onCoordsPicked,
   onClose,
   onLocationSubmitted,
+  onOpenPrivacy,
 }: AddLocationModalProps) {
   const { user, profile, isSupabaseReady, signInWithGoogle } = useAuth();
   const [movieTitle, setMovieTitle] = useState('');
@@ -426,6 +428,15 @@ export const AddLocationModal = memo(function AddLocationModal({
               >
                 Maybe Later
               </button>
+            </div>
+            <div className="pt-1">
+              <a
+                href="/privacy"
+                onClick={onOpenPrivacy}
+                className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+              >
+                Privacy Policy
+              </a>
             </div>
           </div>
         ) : (

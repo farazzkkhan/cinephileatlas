@@ -16,6 +16,7 @@ interface LeaderboardModalProps {
   onClose: () => void;
   localXp: number;
   onOpenProfile: (username: string) => void;
+  onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
 type LeaderboardTab = 'global' | 'friends' | 'city';
@@ -25,6 +26,7 @@ export const LeaderboardModal = memo(function LeaderboardModal({
   onClose,
   localXp,
   onOpenProfile,
+  onOpenPrivacy,
 }: LeaderboardModalProps) {
   const { user, profile, isSupabaseReady, signInWithGoogle } = useAuth();
   const [tab, setTab] = useState<LeaderboardTab>('global');
@@ -227,6 +229,15 @@ export const LeaderboardModal = memo(function LeaderboardModal({
               >
                 Sign in with Google
               </button>
+              <div>
+                <a
+                  href="/privacy"
+                  onClick={onOpenPrivacy}
+                  className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                >
+                  Privacy Policy
+                </a>
+              </div>
             </div>
           ) : isLoading ? (
             <div className="py-12 flex flex-col items-center gap-2 text-zinc-400">

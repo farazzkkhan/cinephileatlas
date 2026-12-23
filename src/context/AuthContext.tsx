@@ -147,7 +147,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (
+        event === 'SIGNED_IN' &&
+        typeof window !== 'undefined' &&
+        window.location.href.endsWith('#') &&
+        !window.location.hash.includes('access_token=')
+      ) {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
       void loadSessionProfile(nextSession);
     });
 

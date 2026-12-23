@@ -29,6 +29,7 @@ interface FriendsDrawerProps {
   onOpenProfile: (username: string) => void;
   onCompareFriend: (data: FriendComparisonData) => void;
   onFriendRequestsCountChange: (count: number) => void;
+  onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
 export const FriendsDrawer = memo(function FriendsDrawer({
@@ -37,6 +38,7 @@ export const FriendsDrawer = memo(function FriendsDrawer({
   onOpenProfile,
   onCompareFriend,
   onFriendRequestsCountChange,
+  onOpenPrivacy,
 }: FriendsDrawerProps) {
   const { user, isSupabaseReady, signInWithGoogle } = useAuth();
 
@@ -192,14 +194,23 @@ export const FriendsDrawer = memo(function FriendsDrawer({
                 </p>
               </div>
               {isSupabaseReady && (
-                <button
-                  type="button"
-                  onClick={() => void signInWithGoogle()}
-                  className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-2 shadow-lg cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4 text-rose-600" />
-                  <span>Sign in with Google</span>
-                </button>
+                <div className="flex flex-col items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-2 shadow-lg cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4 text-rose-600" />
+                    <span>Sign in with Google</span>
+                  </button>
+                  <a
+                    href="/privacy"
+                    onClick={onOpenPrivacy}
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                  >
+                    Privacy Policy
+                  </a>
+                </div>
               )}
             </div>
           ) : (

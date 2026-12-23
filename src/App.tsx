@@ -13,6 +13,7 @@ import { LeaderboardModal } from './components/LeaderboardModal';
 import { MapHUD } from './components/MapHUD';
 import { NearMeSheet, type NearbySpotItem } from './components/NearMeSheet';
 import { PassportDrawer } from './components/PassportDrawer';
+import { PrivacyPage } from './components/PrivacyPage';
 import { SetupBanner } from './components/SetupBanner';
 import { UsernameOnboardingModal } from './components/UsernameOnboardingModal';
 import { UserProfilePage } from './components/UserProfilePage';
@@ -57,6 +58,12 @@ import {
 
 const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
 const WELCOME_SEEN_KEY = 'cinephileatlas_welcome_seen';
+const DEFAULT_DOCUMENT_TITLE =
+  'CinephileAtlas — Explore Movie, TV & Anime Filming Locations';
+
+function isPrivacyPath(pathname: string): boolean {
+  return /^\/privacy\/?$/i.test(pathname);
+}
 
 function parseProfileUsernameFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/u\/([^/?#]+)\/?$/i);
@@ -132,10 +139,14 @@ export function App() {
       ? parseSpotIdFromLocation(window.location.pathname, window.location.search)
       : null
   );
+  const [isPrivacyOpen, setIsPrivacyOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isPrivacyPath(window.location.pathname) : false
+  );
   const [landedOnDeepLink] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(
-      parseProfileUsernameFromPath(window.location.pathname) ||
+      isPrivacyPath(window.location.pathname) ||
+        parseProfileUsernameFromPath(window.location.pathname) ||
         parseSpotIdFromLocation(window.location.pathname, window.location.search)
     );
   });
@@ -264,6 +275,7 @@ export function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      setIsPrivacyOpen(isPrivacyPath(window.location.pathname));
       setProfileRouteUsername(parseProfileUsernameFromPath(window.location.pathname));
       const spotId = parseSpotIdFromLocation(window.location.pathname, window.location.search);
       if (spotId) {
@@ -275,6 +287,11 @@ export function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title = isPrivacyOpen ? 'Privacy Policy — CinephileAtlas' : DEFAULT_DOCUMENT_TITLE;
+  }, [isPrivacyOpen]);
 
   // Resolve /spot/:id or /?pin=:id deep-link once static + community pins finish loading
   useEffect(() => {
@@ -318,6 +335,29 @@ export function App() {
       window.history.pushState({}, '', '/');
     }
     setProfileRouteUsername(null);
+  }, []);
+
+  const handleOpenPrivacy = useCallback((e?: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+    }
+    if (typeof window !== 'undefined' && !isPrivacyPath(window.location.pathname)) {
+      window.history.pushState({ privacy: true }, '', '/privacy');
+    }
+    setIsPrivacyOpen(true);
+    setProfileRouteUsername(null);
+    setIsPassportOpen(false);
+    setIsFriendsOpen(false);
+    setIsLeaderboardOpen(false);
+    setIsAddModalOpen(false);
+  }, []);
+
+  const handleClosePrivacy = useCallback(() => {
+    if (typeof window !== 'undefined' && isPrivacyPath(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsPrivacyOpen(false);
   }, []);
 
   const refreshPendingFriendRequests = useCallback(async () => {
@@ -916,6 +956,7 @@ export function App() {
           setIsPickingOnMap(false);
         }}
         onOpenAddWithPrefill={handleOpenAddWithPrefill}
+        onOpenPrivacy={handleOpenPrivacy}
         hideBottomRailOnMobile={
           Boolean(selectedLocation) || isPickingOnMap || isNearMeOpen
         }
@@ -1000,6 +1041,7 @@ export function App() {
         onOpenProfile={handleOpenProfile}
         onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
         onFriendRequestsCountChange={setPendingFriendRequestsCount}
+        onOpenPrivacy={handleOpenPrivacy}
       />
 
       {/* Dedicated Instant Friends Drawer */}
@@ -1009,6 +1051,7 @@ export function App() {
         onOpenProfile={handleOpenProfile}
         onCompareFriend={(data) => setCompareFriend(data)}
         onFriendRequestsCountChange={setPendingFriendRequestsCount}
+        onOpenPrivacy={handleOpenPrivacy}
       />
 
       {/* 3-Tab Leaderboard Modal */}
@@ -1017,6 +1060,7 @@ export function App() {
         onClose={() => setIsLeaderboardOpen(false)}
         localXp={displayXp}
         onOpenProfile={handleOpenProfile}
+        onOpenPrivacy={handleOpenPrivacy}
       />
 
       {/* Non-dismissible @username + Avatar Onboarding Modal */}
@@ -1054,6 +1098,7 @@ export function App() {
           !welcomeDismissed &&
           !landedOnDeepLink &&
           !selectedLocation &&
+          !isPrivacyOpen &&
           !profileRouteUsername &&
           !isGameOpen &&
           !isPassportOpen &&
@@ -1102,9 +1147,14 @@ export function App() {
           setIsPickingOnMap(false);
         }}
         onLocationSubmitted={handleLocationSubmitted}
+        onOpenPrivacy={handleOpenPrivacy}
       />
 
+      {/* Public Privacy Policy Page (/privacy) */}
+      <PrivacyPage isOpen={isPrivacyOpen} onClose={handleClosePrivacy} />
+
       {!hasApiKey &&
+        !isPrivacyOpen &&
         !profileRouteUsername &&
         !isAddModalOpen &&
         !isPassportOpen &&

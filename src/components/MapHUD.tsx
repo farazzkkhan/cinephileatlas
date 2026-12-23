@@ -80,6 +80,7 @@ interface MapHUDProps {
   onSurpriseMe: () => void;
   onOpenAddLocation: () => void;
   onOpenAddWithPrefill: (prefill: AddLocationPrefill) => void;
+  onOpenPrivacy: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
   hideBottomRailOnMobile: boolean;
 }
 
@@ -122,6 +123,7 @@ export const MapHUD = memo(function MapHUD({
   onSurpriseMe,
   onOpenAddLocation,
   onOpenAddWithPrefill,
+  onOpenPrivacy,
   hideBottomRailOnMobile,
 }: MapHUDProps) {
   const [legendExpanded, setLegendExpanded] = useState(true);
@@ -397,72 +399,84 @@ export const MapHUD = memo(function MapHUD({
 
       {/* ==================== BOTTOM BAR ==================== */}
       <footer className="flex items-end justify-between gap-3 w-full">
-        {/* BOTTOM-LEFT ZONE: Active Tour, Compare Legend, or Collapsible Map Legend */}
+        {/* BOTTOM-LEFT ZONE: Active Tour, Compare Legend, or Collapsible Map Legend + Discreet Privacy Link */}
         <div
-          className={`pointer-events-auto transition-all ${
+          className={`flex flex-col items-start gap-1.5 transition-all ${
             isDrawerOpen ? 'md:ml-[432px]' : ''
-          } ${
-            hideBottomRailOnMobile && !activeTour && !compareFriend
-              ? 'hidden md:block'
-              : ''
           }`}
         >
-          {activeTour ? (
-            <TourBar
-              activeTour={activeTour}
-              selectedLocationId={selectedLocationId}
-              onSelectStop={onSelectLocation}
-              onExitTour={onExitTour}
-            />
-          ) : compareFriend ? (
-            <CompareLegendBar
-              friendUsername={compareFriend.profile.username ?? 'friend'}
-              bothCount={compareCounts.both}
-              friendOnlyCount={compareCounts.friendOnly}
-              youOnlyCount={compareCounts.youOnly}
-              onExitCompare={onExitCompare}
-            />
-          ) : (
-            /* Collapsible Map Legend (Desktop only so mobile stays completely open) */
-            <div className="hidden md:block bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setLegendExpanded((p) => !p)}
-                className="w-full px-3.5 py-2 flex items-center justify-between gap-4 text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <span>Atlas Legend</span>
-                {legendExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronUp className="w-3.5 h-3.5" />
+          <div
+            className={`pointer-events-auto transition-all ${
+              hideBottomRailOnMobile && !activeTour && !compareFriend
+                ? 'hidden md:block'
+                : ''
+            }`}
+          >
+            {activeTour ? (
+              <TourBar
+                activeTour={activeTour}
+                selectedLocationId={selectedLocationId}
+                onSelectStop={onSelectLocation}
+                onExitTour={onExitTour}
+              />
+            ) : compareFriend ? (
+              <CompareLegendBar
+                friendUsername={compareFriend.profile.username ?? 'friend'}
+                bothCount={compareCounts.both}
+                friendOnlyCount={compareCounts.friendOnly}
+                youOnlyCount={compareCounts.youOnly}
+                onExitCompare={onExitCompare}
+              />
+            ) : (
+              /* Collapsible Map Legend (Desktop only so mobile stays completely open) */
+              <div className="hidden md:block bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setLegendExpanded((p) => !p)}
+                  className="w-full px-3.5 py-2 flex items-center justify-between gap-4 text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  <span>Atlas Legend</span>
+                  {legendExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                {legendExpanded && (
+                  <div className="px-3.5 pb-2.5 flex items-center gap-3 text-[11px] font-semibold text-zinc-200 border-t border-white/10 pt-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span style={{ backgroundColor: '#E11D48' }} className="w-2.5 h-2.5 rounded-full" />
+                      Movies
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span style={{ backgroundColor: '#2563EB' }} className="w-2.5 h-2.5 rounded-full" />
+                      TV
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span style={{ backgroundColor: '#9333EA' }} className="w-2.5 h-2.5 rounded-full" />
+                      Anime
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span style={{ backgroundColor: '#10B981' }} className="w-2.5 h-2.5 rounded-full" />
+                      Games
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span style={{ backgroundColor: '#F59E0B' }} className="w-2.5 h-2.5 rounded-full" />
+                      GPS
+                    </span>
+                  </div>
                 )}
-              </button>
-              {legendExpanded && (
-                <div className="px-3.5 pb-2.5 flex items-center gap-3 text-[11px] font-semibold text-zinc-200 border-t border-white/10 pt-2">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span style={{ backgroundColor: '#E11D48' }} className="w-2.5 h-2.5 rounded-full" />
-                    Movies
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span style={{ backgroundColor: '#2563EB' }} className="w-2.5 h-2.5 rounded-full" />
-                    TV
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span style={{ backgroundColor: '#9333EA' }} className="w-2.5 h-2.5 rounded-full" />
-                    Anime
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span style={{ backgroundColor: '#10B981' }} className="w-2.5 h-2.5 rounded-full" />
-                    Games
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span style={{ backgroundColor: '#F59E0B' }} className="w-2.5 h-2.5 rounded-full" />
-                    GPS
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
+
+          <a
+            href="/privacy"
+            onClick={onOpenPrivacy}
+            className="pointer-events-auto mb-5 md:mb-4 px-1 text-[10px] font-medium text-zinc-400/75 hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+          >
+            Privacy
+          </a>
         </div>
 
         {/* BOTTOM-RIGHT ZONE: Vertical Action Rail */}

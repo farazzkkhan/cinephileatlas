@@ -65,6 +65,7 @@ interface PassportDrawerProps {
   onOpenProfile: (username: string) => void;
   onCommunityPinHidden?: (locationId: string) => void;
   onFriendRequestsCountChange: (count: number) => void;
+  onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
 type PassportTab = 'visited' | 'bucketList' | 'friends';
@@ -85,6 +86,7 @@ export const PassportDrawer = memo(function PassportDrawer({
   onOpenProfile,
   onCommunityPinHidden,
   onFriendRequestsCountChange,
+  onOpenPrivacy,
 }: PassportDrawerProps) {
   const {
     user,
@@ -694,13 +696,22 @@ export const PassportDrawer = memo(function PassportDrawer({
                   your filming maps side-by-side.
                 </p>
                 {isSupabaseReady && (
-                  <button
-                    type="button"
-                    onClick={() => void signInWithGoogle()}
-                    className="px-4 py-2.5 rounded-xl bg-white text-zinc-950 text-xs font-extrabold cursor-pointer"
-                  >
-                    Sign in with Google
-                  </button>
+                  <div className="flex flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      className="px-4 py-2.5 rounded-xl bg-white text-zinc-950 text-xs font-extrabold cursor-pointer"
+                    >
+                      Sign in with Google
+                    </button>
+                    <a
+                      href="/privacy"
+                      onClick={onOpenPrivacy}
+                      className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                    >
+                      Privacy Policy
+                    </a>
+                  </div>
                 )}
               </div>
             ) : (
