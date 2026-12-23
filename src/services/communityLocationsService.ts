@@ -29,6 +29,7 @@ export interface CommunityLocationRow {
   youtube_trailer_url?: string | null;
   proof_image_url?: string;
   scene_still_url?: string;
+  scene_verified?: boolean;
   submitted_by?: string;
   submitted_by_username?: string | null;
   is_hidden?: boolean;
@@ -52,6 +53,7 @@ export interface CreateCommunityLocationPayload {
   lat: number;
   lng: number;
   proofFile: File;
+  sceneVerified?: boolean;
   onStageChange?: (stage: 'uploading' | 'publishing') => void;
 }
 
@@ -143,6 +145,7 @@ export function mapCommunityRowToLocation(row: CommunityLocationRow): FilmingLoc
     posterAccent: style.fill,
     sceneStillUrl: proofUrl || undefined,
     proofImageUrl: proofUrl || undefined,
+    sceneVerified: Boolean(row.scene_verified),
     isCommunityPin: true,
     isCommunity: true,
     isHidden: Boolean(row.is_hidden),
@@ -198,6 +201,39 @@ export async function fetchCommunityLocations(): Promise<FilmingLocation[]> {
     .map(mapCommunityRowToLocation);
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function fetchCommunityLocationsByIds(
+  locationIds: string[]
+): Promise<FilmingLocation[]> {
+  if (!supabase || locationIds.length === 0) return [];
+
+  const cleanUuids = Array.from(
+    new Set(
+      locationIds
+        .map((id) => id.replace(/^community-/, '').trim())
+        .filter((id) => UUID_REGEX.test(id))
+    )
+  );
+
+  if (cleanUuids.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from('community_locations')
+    .select('*')
+    .in('id', cleanUuids)
+    .or('is_hidden.eq.false,is_hidden.is.null');
+
+  if (error || !data) {
+    return [];
+  }
+
+  return (data as CommunityLocationRow[])
+    .filter((row) => !row.is_hidden)
+    .map(mapCommunityRowToLocation);
+}
+
 export async function createCommunityLocation(
   payload: CreateCommunityLocationPayload
 ): Promise<FilmingLocation> {
@@ -232,6 +268,7 @@ export async function createCommunityLocation(
     visitor_tip: payload.visitorTip.trim() || null,
     youtube_trailer_url: payload.youtubeTrailerUrl?.trim() || null,
     proof_image_url: proofImageUrl,
+    scene_verified: Boolean(payload.sceneVerified),
     submitted_by: payload.userId,
     submitted_by_username: payload.username,
   };

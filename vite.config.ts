@@ -1,13 +1,112 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
+function loadLocalEnvFallbacks(rootDir: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const filename of ['.env', '.env.local']) {
+    const filePath = path.join(rootDir, filename);
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+      // Keep non-empty values if a template left a trailing blank duplicate
+      if (val) {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function vercelApiDevPlugin(): Plugin {
+  return {
+    name: 'vercel-api-dev-proxy',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const reqUrl = req.url ?? '';
+        if (
+          !reqUrl.startsWith('/api/title-suggest') &&
+          !reqUrl.startsWith('/api/title-details')
+        ) {
+          next();
+          return;
+        }
+
+        const localEnv = loadLocalEnvFallbacks(projectRoot);
+        if (!process.env.TMDB_API_KEY && (localEnv.TMDB_API_KEY || localEnv.VITE_TMDB_API_KEY)) {
+          process.env.TMDB_API_KEY = localEnv.TMDB_API_KEY || localEnv.VITE_TMDB_API_KEY;
+        }
+        if (!process.env.TMDB_READ_TOKEN && localEnv.TMDB_READ_TOKEN) {
+          process.env.TMDB_READ_TOKEN = localEnv.TMDB_READ_TOKEN;
+        }
+        if (!process.env.OMDB_API_KEY && localEnv.OMDB_API_KEY) {
+          process.env.OMDB_API_KEY = localEnv.OMDB_API_KEY;
+        }
+
+        const modulePath = reqUrl.startsWith('/api/title-suggest')
+          ? '/api/title-suggest.ts'
+          : '/api/title-details.ts';
+
+        try {
+          const mod = (await server.ssrLoadModule(modulePath)) as {
+            default: (
+              r: { method?: string; url?: string },
+              s: {
+                status(code: number): unknown;
+                setHeader(name: string, value: string): unknown;
+                json(body: unknown): void;
+              }
+            ) => Promise<void>;
+          };
+
+          let statusCode = 200;
+          const responseAdapter = {
+            status(code: number) {
+              statusCode = code;
+              res.statusCode = code;
+              return responseAdapter;
+            },
+            setHeader(name: string, value: string) {
+              res.setHeader(name, value);
+              return responseAdapter;
+            },
+            json(body: unknown) {
+              if (!res.headersSent) {
+                res.statusCode = statusCode;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              }
+              res.end(JSON.stringify(body));
+            },
+          };
+
+          await mod.default({ method: req.method, url: reqUrl }, responseAdapter);
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : 'Dev API proxy error',
+            })
+          );
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   root: projectRoot,
   envDir: projectRoot,
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), vercelApiDevPlugin()],
 });

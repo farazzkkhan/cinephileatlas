@@ -1,7 +1,7 @@
 import type { MediaType } from '../types/location';
 import { normalizeMediaType } from '../utils/mediaPinStyle';
 
-const POSTER_CACHE_KEY = 'cinephileatlas_poster_cache_v1';
+const POSTER_CACHE_KEY = 'cinephileatlas_poster_cache_v2';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_ENTRIES = 600;
 
@@ -152,17 +152,54 @@ async function fetchItunesPoster(
 }
 
 interface WikipediaSummaryResponse {
+  title?: string;
+  description?: string;
+  extract?: string;
   originalimage?: { source?: string };
   thumbnail?: { source?: string };
 }
 
-async function fetchWikipediaSummaryImage(pageTitle: string): Promise<string | null> {
+function isRelevantWikipediaSummary(
+  data: WikipediaSummaryResponse,
+  mediaType: MediaType
+): boolean {
+  const haystack = `${data.description ?? ''} ${data.extract ?? ''}`.toLowerCase();
+  if (!haystack.trim()) return false;
+
+  switch (mediaType) {
+    case 'game':
+      return /\b(video game|action-adventure|role-playing|rpg|platformer|shooter|racing game|open world|console game)\b/i.test(
+        haystack
+      );
+    case 'anime':
+      return /\b(anime|manga|japanese animated|animated series|animated film|studio ghibli)\b/i.test(
+        haystack
+      );
+    case 'tv':
+      return /\b(television|tv series|miniseries|sitcom|drama series|streaming series|animated series)\b/i.test(
+        haystack
+      );
+    case 'movie':
+    default:
+      return /\b(film|movie|motion picture|cinema|directed by|animated feature)\b/i.test(
+        haystack
+      );
+  }
+}
+
+async function fetchWikipediaSummaryImage(
+  pageTitle: string,
+  mediaType: MediaType
+): Promise<string | null> {
   try {
     const res = await fetch(
       `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`
     );
     if (!res.ok) return null;
     const data = (await res.json()) as WikipediaSummaryResponse;
+    if (!isRelevantWikipediaSummary(data, mediaType)) {
+      return null;
+    }
     return normalizeImageUrl(data.originalimage?.source || data.thumbnail?.source);
   } catch {
     return null;
@@ -182,7 +219,7 @@ async function fetchWikipediaPoster(
           ? 'video game'
           : 'film';
 
-  const queries = [`${title.trim()} ${hint}`, title.trim()];
+  const queries = [`${title.trim()} (${hint})`, `${title.trim()} ${hint}`];
 
   for (const searchQuery of queries) {
     try {
@@ -196,7 +233,7 @@ async function fetchWikipediaPoster(
       const pageTitles = payload?.[1] ?? [];
       for (const pageTitle of pageTitles) {
         if (!pageTitle) continue;
-        const img = await fetchWikipediaSummaryImage(pageTitle);
+        const img = await fetchWikipediaSummaryImage(pageTitle, mediaType);
         if (img) return img;
       }
     } catch {

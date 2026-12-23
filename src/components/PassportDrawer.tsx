@@ -12,17 +12,16 @@ import {
   Loader2,
   LogIn,
   LogOut,
-  MapPin,
   Search,
   Share2,
   ShieldAlert,
-  Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth, type UserProfile } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { fetchCommunityLocationsByIds } from '../services/communityLocationsService';
 import {
   fetchOpenLocationReports,
   hideReportedCommunityPin,
@@ -45,8 +44,10 @@ import {
   type BadgeId,
   type PassportEntry,
 } from '../utils/gamification';
+import { buildResolvedLocationIndex } from '../utils/resolvePassportLocation';
 import { AvatarPicker, CinemaAvatar } from './CinemaAvatar';
 import { TiltCard3D } from './Cinema3DDecor';
+import { PassportPosterCard } from './PassportPosterCard';
 
 interface PassportDrawerProps {
   isOpen: boolean;
@@ -118,6 +119,7 @@ export const PassportDrawer = memo(function PassportDrawer({
   const [isLoadingReports, setIsLoadingReports] = useState(false);
   const [modQueueExpanded, setModQueueExpanded] = useState(true);
   const [processingReportId, setProcessingReportId] = useState<string | null>(null);
+  const [extraCommunityLocations, setExtraCommunityLocations] = useState<FilmingLocation[]>([]);
 
   const loadFriends = useCallback(async () => {
     if (!user || !isSupabaseReady) {
@@ -153,11 +155,29 @@ export const PassportDrawer = memo(function PassportDrawer({
     };
   }, [isOpen, profile?.is_admin]);
 
-  const locationMap = useMemo(() => {
-    const map = new Map<string, FilmingLocation>();
-    for (const loc of allLocations) map.set(loc.id, loc);
-    return map;
-  }, [allLocations]);
+  const locationMap = useMemo(
+    () => buildResolvedLocationIndex(allLocations, extraCommunityLocations),
+    [allLocations, extraCommunityLocations]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const baseIndex = buildResolvedLocationIndex(allLocations);
+    const missingIds = Object.keys(entries).filter(
+      (id) => !baseIndex.has(id) && !baseIndex.has(id.replace(/^community-/, ''))
+    );
+    if (missingIds.length === 0) return;
+
+    let active = true;
+    fetchCommunityLocationsByIds(missingIds).then((fetched) => {
+      if (active && fetched.length > 0) {
+        setExtraCommunityLocations(fetched);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, entries, allLocations]);
 
   const visitedItems = useMemo(
     () =>
@@ -1010,72 +1030,23 @@ export const PassportDrawer = memo(function PassportDrawer({
               </p>
             </div>
           ) : (
-            (tab === 'visited' ? visitedItems : bucketItems).map(({ entry, location }, idx) => (
-              <div
-                key={location.id}
-                className="p-3 rounded-2xl border border-white/10 hover:border-white/25 bg-zinc-900/75 flex items-center justify-between gap-2.5"
-              >
-                <button
-                  type="button"
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {(tab === 'visited' ? visitedItems : bucketItems).map(({ entry, location }) => (
+                <PassportPosterCard
+                  key={location.id}
+                  location={location}
+                  gpsVerified={entry.gpsVerified}
+                  recreatedPhotoUrl={entry.recreatedPhotoUrl}
                   onClick={() => {
                     onSelectLocation(location);
                     onClose();
                   }}
-                  className="flex-1 min-w-0 text-left flex items-start gap-2.5 cursor-pointer"
-                >
-                  {/* Rotated Ink-Style Stamp Badge */}
-                  <span
-                    className={`mt-0.5 shrink-0 w-9 h-9 rounded-xl border-2 border-dashed flex items-center justify-center ${
-                      idx % 2 === 0 ? '-rotate-3' : 'rotate-3'
-                    } ${
-                      entry.gpsVerified
-                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-300'
-                        : tab === 'visited'
-                          ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-300'
-                          : 'bg-amber-500/10 border-amber-400/40 text-amber-300'
-                    }`}
-                  >
-                    {entry.gpsVerified ? (
-                      <Award className="w-4 h-4" />
-                    ) : (
-                      <MapPin className="w-4 h-4" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">
-                      {location.movieTitle}
-                    </div>
-                    <div className="text-[11px] text-zinc-400 truncate">
-                      {location.realSpot} · {location.realCity}
-                    </div>
-                    {entry.gpsVerified && (
-                      <span className="inline-block mt-0.5 text-[10px] font-mono font-bold text-amber-300">
-                        GPS STAMP (+50 XP)
-                      </span>
-                    )}
-                  </div>
-                </button>
-
-                {entry.recreatedPhotoUrl && (
-                  <img
-                    src={entry.recreatedPhotoUrl}
-                    alt="Recreated shot"
-                    className="w-11 h-11 rounded-lg object-cover border border-white/15 shrink-0"
-                  />
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
+                  onRemove={() =>
                     tab === 'visited' ? onToggleVisited(location) : onToggleBucketList(location)
                   }
-                  aria-label="Remove from list"
-                  className="w-10 h-10 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))
+                />
+              ))}
+            </div>
           )}
         </div>
       </div>

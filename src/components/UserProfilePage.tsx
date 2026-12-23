@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { fetchCommunityLocationsByIds } from '../services/communityLocationsService';
 import { normalizeImageUrl } from '../services/posterService';
 import {
   fetchPublicExplorerProfile,
@@ -35,8 +36,9 @@ import {
   type PassportEntry,
 } from '../utils/gamification';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
+import { buildResolvedLocationIndex } from '../utils/resolvePassportLocation';
 import { AvatarPicker, CinemaAvatar } from './CinemaAvatar';
-import { MediaPoster } from './MediaPoster';
+import { PassportPosterCard } from './PassportPosterCard';
 
 interface UserProfilePageProps {
   username: string | null;
@@ -51,90 +53,9 @@ interface UserProfilePageProps {
 type ProfileTab = 'visited' | 'recreated' | 'bucketList';
 type CategoryChip = 'all' | MediaType;
 
-function VisualLocationCard({
-  location,
-  gpsVerified,
-  googleMapsApiKey,
-  onClick,
-}: {
-  location: FilmingLocation;
-  gpsVerified?: boolean;
-  googleMapsApiKey?: string;
-  onClick: () => void;
-}) {
-  const style = getMediaPinStyle(location.mediaType);
-
-  const streetViewFallback = googleMapsApiKey
-    ? `https://maps.googleapis.com/maps/api/streetview?size=640x400&location=${location.lat},${location.lng}&return_error_code=true&key=${encodeURIComponent(
-        googleMapsApiKey
-      )}`
-    : null;
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group relative w-full text-left rounded-2xl overflow-hidden border border-white/10 hover:border-white/20 bg-zinc-900/90 transition-all duration-200 hover:-translate-y-0.5 shadow-lg cursor-pointer"
-    >
-      <MediaPoster
-        title={location.movieTitle}
-        mediaType={location.mediaType}
-        releaseYear={location.releaseYear}
-        genre={location.genres[0]}
-        proofImageUrl={location.proofImageUrl}
-        posterUrl={location.tmdbPosterUrl ?? location.wikidataImageUrl}
-        imageUrl={
-          location.sceneStillUrl ||
-          location.tmdbBackdropUrl ||
-          location.realLifePhotoUrl ||
-          streetViewFallback
-        }
-        variant="card"
-        alt={`${location.movieTitle} — ${location.realSpot}`}
-        imgClassName="group-hover:scale-105 transition-transform duration-300"
-      >
-        {/* Dark bottom gradient scrim */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
-
-        {/* Top-left category pill */}
-        <span
-          style={{
-            backgroundColor: `${style.fill}D9`,
-          }}
-          className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-xs"
-        >
-          {style.shortLabel}
-        </span>
-
-        {/* Top-right GPS Verified seal */}
-        {gpsVerified && (
-          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-amber-400/90 text-zinc-950 text-[10px] font-mono font-extrabold inline-flex items-center gap-1 shadow-sm">
-            <Award className="w-3 h-3" />
-            GPS
-          </span>
-        )}
-
-        {/* Title + Real-World City overlaid at bottom */}
-        <div className="absolute inset-x-0 bottom-0 p-3">
-          <div className="text-sm font-bold text-white truncate leading-snug drop-shadow-xs">
-            {location.movieTitle}
-          </div>
-          <div className="text-[11px] text-zinc-300 truncate flex items-center gap-1 mt-0.5">
-            <MapPin className="w-3 h-3 shrink-0 text-zinc-400" />
-            <span className="truncate">
-              {location.realSpot} · {location.realCity}
-            </span>
-          </div>
-        </div>
-      </MediaPoster>
-    </button>
-  );
-}
-
 export const UserProfilePage = memo(function UserProfilePage({
   username,
   allLocations,
-  googleMapsApiKey,
   onClose,
   onSelectLocation,
   onCompareFriend,
@@ -145,6 +66,7 @@ export const UserProfilePage = memo(function UserProfilePage({
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [profileData, setProfileData] = useState<PublicExplorerProfileData | null>(null);
+  const [extraCommunityLocations, setExtraCommunityLocations] = useState<FilmingLocation[]>([]);
 
   const [tab, setTab] = useState<ProfileTab>('visited');
   const [categoryChip, setCategoryChip] = useState<CategoryChip>('all');
@@ -205,11 +127,34 @@ export const UserProfilePage = memo(function UserProfilePage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [username, onClose]);
 
-  const locationMap = useMemo(() => {
-    const map = new Map<string, FilmingLocation>();
-    for (const loc of allLocations) map.set(loc.id, loc);
-    return map;
-  }, [allLocations]);
+  const locationMap = useMemo(
+    () => buildResolvedLocationIndex(allLocations, extraCommunityLocations),
+    [allLocations, extraCommunityLocations]
+  );
+
+  // Fetch any missing community_locations rows referenced by this explorer's passport
+  useEffect(() => {
+    if (!profileData) {
+      setExtraCommunityLocations([]);
+      return;
+    }
+    const baseIndex = buildResolvedLocationIndex(allLocations);
+    const missingIds = profileData.entries
+      .map((e) => e.locationId)
+      .filter((id) => !baseIndex.has(id) && !baseIndex.has(id.replace(/^community-/, '')));
+
+    if (missingIds.length === 0) return;
+
+    let active = true;
+    fetchCommunityLocationsByIds(missingIds).then((fetched) => {
+      if (active && fetched.length > 0) {
+        setExtraCommunityLocations(fetched);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [profileData, allLocations]);
 
   const googlePhotoUrl = useMemo(() => {
     if (!user) return null;
@@ -919,13 +864,13 @@ export const UserProfilePage = memo(function UserProfilePage({
                         No visited spots in this category yet.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                         {filteredVisitedItems.map(({ entry, location }) => (
-                          <VisualLocationCard
+                          <PassportPosterCard
                             key={location.id}
                             location={location}
                             gpsVerified={entry.gpsVerified}
-                            googleMapsApiKey={googleMapsApiKey}
+                            recreatedPhotoUrl={entry.recreatedPhotoUrl}
                             onClick={() => {
                               onSelectLocation(location);
                               onClose();
@@ -988,12 +933,13 @@ export const UserProfilePage = memo(function UserProfilePage({
                       No Bucket List spots saved yet.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {bucketItems.map(({ location }) => (
-                        <VisualLocationCard
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                      {bucketItems.map(({ entry, location }) => (
+                        <PassportPosterCard
                           key={location.id}
                           location={location}
-                          googleMapsApiKey={googleMapsApiKey}
+                          gpsVerified={entry.gpsVerified}
+                          recreatedPhotoUrl={entry.recreatedPhotoUrl}
                           onClick={() => {
                             onSelectLocation(location);
                             onClose();

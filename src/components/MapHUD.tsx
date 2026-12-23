@@ -5,7 +5,6 @@ import {
   ChevronUp,
   Dices,
   Flame,
-  Globe2,
   Layers,
   Loader2,
   LocateFixed,
@@ -24,7 +23,12 @@ import {
 import type { User } from '@supabase/supabase-js';
 import type { UserProfile } from '../context/AuthContext';
 import type { FriendComparisonData } from '../services/socialService';
-import type { ActiveTour, FilmingLocation, MapStyleMode } from '../types/location';
+import type {
+  ActiveTour,
+  AddLocationPrefill,
+  FilmingLocation,
+  MapStyleMode,
+} from '../types/location';
 import { CinemaAvatar } from './CinemaAvatar';
 import { CompareLegendBar } from './CompareLegendBar';
 import { SearchBox } from './SearchBox';
@@ -75,6 +79,7 @@ interface MapHUDProps {
   isLocatingUser: boolean;
   onSurpriseMe: () => void;
   onOpenAddLocation: () => void;
+  onOpenAddWithPrefill: (prefill: AddLocationPrefill) => void;
   hideBottomRailOnMobile: boolean;
 }
 
@@ -116,13 +121,14 @@ export const MapHUD = memo(function MapHUD({
   isLocatingUser,
   onSurpriseMe,
   onOpenAddLocation,
+  onOpenAddWithPrefill,
   hideBottomRailOnMobile,
 }: MapHUDProps) {
   const [legendExpanded, setLegendExpanded] = useState(true);
   const [showToursMenu, setShowToursMenu] = useState(false);
 
   const railBtnClass =
-    'group relative w-11 h-11 rounded-2xl bg-zinc-950/85 backdrop-blur-xl text-zinc-100 hover:bg-zinc-900 border border-white/15 shadow-2xl flex items-center justify-center transition-all active:scale-95 cursor-pointer';
+    'group relative w-12 min-h-[44px] py-1.5 px-1 rounded-2xl md:w-auto md:h-10 md:py-0 md:px-3.5 md:rounded-full bg-zinc-950/85 backdrop-blur-xl text-zinc-100 hover:bg-zinc-900 border border-white/15 shadow-2xl flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 transition-all active:scale-95 cursor-pointer';
 
   return (
     <div
@@ -142,6 +148,8 @@ export const MapHUD = memo(function MapHUD({
             suggestions={searchSuggestions}
             onSelectLocation={onSelectLocation}
             onSearchGlobalDatabase={onSearchGlobalDatabase}
+            onLogoClick={onResetGlobe}
+            onOpenAddWithPrefill={onOpenAddWithPrefill}
             showLogoInside={true}
             rightSlot={
               user ? (
@@ -473,22 +481,25 @@ export const MapHUD = memo(function MapHUD({
             className={railBtnClass}
           >
             {mapStyle === 'cinema-dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className="w-4 h-4 text-amber-400 shrink-0" />
             ) : (
-              <Moon className="w-4 h-4 text-blue-300" />
+              <Moon className="w-4 h-4 text-blue-300 shrink-0" />
             )}
-            <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-13 whitespace-nowrap px-2.5 py-1 rounded-lg bg-zinc-950/95 border border-white/15 text-[11px] font-semibold text-zinc-100 shadow-lg">
-              {mapStyle === 'cinema-dark' ? 'Classic Atlas' : 'Cinema Dark'}
+            <span className="md:hidden text-[9px] font-medium leading-none tracking-tight text-zinc-200">
+              Theme
+            </span>
+            <span className="hidden md:inline text-xs font-bold whitespace-nowrap text-zinc-100">
+              {mapStyle === 'cinema-dark' ? 'Light Map' : 'Dark Map'}
             </span>
           </button>
 
           {/* Zoom +/- */}
-          <div className="bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col divide-y divide-white/10">
+          <div className="w-12 md:w-11 bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col divide-y divide-white/10">
             <button
               type="button"
               onClick={onZoomIn}
               aria-label="Zoom in"
-              className="w-11 h-10 flex items-center justify-center text-zinc-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              className="w-full h-10 flex items-center justify-center text-zinc-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -496,29 +507,16 @@ export const MapHUD = memo(function MapHUD({
               type="button"
               onClick={onZoomOut}
               aria-label="Zoom out"
-              className="w-11 h-10 flex items-center justify-center text-zinc-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              className="w-full h-10 flex items-center justify-center text-zinc-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
             >
               <Minus className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Reset Globe */}
-          <button
-            type="button"
-            onClick={onResetGlobe}
-            aria-label="Reset Globe View"
-            className={railBtnClass}
-          >
-            <Globe2 className="w-4 h-4 text-rose-400" />
-            <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-13 whitespace-nowrap px-2.5 py-1 rounded-lg bg-zinc-950/95 border border-white/15 text-[11px] font-semibold text-zinc-100 shadow-lg">
-              Reset Globe
-            </span>
-          </button>
-
           {/* Walking Tours Launcher */}
           <div className="relative">
             {showToursMenu && (
-              <div className="absolute right-13 bottom-0 w-60 bg-zinc-950/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-white/15 overflow-hidden z-40">
+              <div className="absolute right-full mr-2.5 bottom-0 w-60 bg-zinc-950/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-white/15 overflow-hidden z-40">
                 <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                     City Walking Tours
@@ -561,9 +559,12 @@ export const MapHUD = memo(function MapHUD({
               aria-label="City Walking Tours"
               className={railBtnClass}
             >
-              <Route className="w-4 h-4 text-blue-400" />
-              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-13 whitespace-nowrap px-2.5 py-1 rounded-lg bg-zinc-950/95 border border-white/15 text-[11px] font-semibold text-zinc-100 shadow-lg">
-                Walking Tours
+              <Route className="w-4 h-4 text-blue-400 shrink-0" />
+              <span className="md:hidden text-[9px] font-medium leading-none tracking-tight text-zinc-200">
+                Tours
+              </span>
+              <span className="hidden md:inline text-xs font-bold whitespace-nowrap text-zinc-100">
+                Tours
               </span>
             </button>
           </div>
@@ -577,12 +578,15 @@ export const MapHUD = memo(function MapHUD({
             className={railBtnClass}
           >
             {isLocatingUser ? (
-              <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
+              <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
             ) : (
-              <LocateFixed className="w-4 h-4 text-blue-400" />
+              <LocateFixed className="w-4 h-4 text-blue-400 shrink-0" />
             )}
-            <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-13 whitespace-nowrap px-2.5 py-1 rounded-lg bg-zinc-950/95 border border-white/15 text-[11px] font-semibold text-zinc-100 shadow-lg">
-              Filmed Near Me
+            <span className="md:hidden text-[9px] font-medium leading-none tracking-tight text-zinc-200">
+              Near Me
+            </span>
+            <span className="hidden md:inline text-xs font-bold whitespace-nowrap text-zinc-100">
+              Near Me
             </span>
           </button>
 
@@ -593,9 +597,12 @@ export const MapHUD = memo(function MapHUD({
             aria-label="Surprise Me"
             className={railBtnClass}
           >
-            <Dices className="w-4 h-4 text-purple-400" />
-            <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-13 whitespace-nowrap px-2.5 py-1 rounded-lg bg-zinc-950/95 border border-white/15 text-[11px] font-semibold text-zinc-100 shadow-lg">
-              Surprise Me
+            <Dices className="w-4 h-4 text-purple-400 shrink-0" />
+            <span className="md:hidden text-[9px] font-medium leading-none tracking-tight text-zinc-200">
+              Random
+            </span>
+            <span className="hidden md:inline text-xs font-bold whitespace-nowrap text-zinc-100">
+              Random
             </span>
           </button>
 
@@ -604,10 +611,15 @@ export const MapHUD = memo(function MapHUD({
             type="button"
             onClick={onOpenAddLocation}
             aria-label="Add Filming Location"
-            className="min-h-[44px] min-w-[44px] px-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-[0_4px_20px_rgba(225,29,72,0.5)] border border-rose-400/40 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+            className="w-12 min-h-[44px] py-1.5 px-1 rounded-2xl md:w-auto md:h-11 md:py-0 md:px-4 md:rounded-full bg-rose-600 hover:bg-rose-500 text-white shadow-[0_4px_20px_rgba(225,29,72,0.5)] border border-rose-400/40 flex flex-col md:flex-row items-center justify-center gap-1 md:gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[2.75]" />
-            <span className="hidden sm:inline">Add Location</span>
+            <Plus className="w-4 h-4 stroke-[2.75] shrink-0" />
+            <span className="md:hidden text-[9px] font-semibold leading-none tracking-tight text-white">
+              Add
+            </span>
+            <span className="hidden md:inline text-xs font-extrabold whitespace-nowrap">
+              Add Location
+            </span>
           </button>
         </div>
       </footer>

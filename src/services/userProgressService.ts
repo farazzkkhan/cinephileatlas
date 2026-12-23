@@ -13,6 +13,94 @@ export interface PassportState {
   xp: number;
 }
 
+export interface LocationStats {
+  visitedCount: number;
+  bucketListCount: number;
+}
+
+const LOCATION_STATS_TTL_MS = 5 * 60 * 1000;
+const locationStatsCache = new Map<string, { stats: LocationStats; fetchedAt: number }>();
+const pendingStatsRequests = new Map<string, Promise<LocationStats>>();
+
+/**
+ * Fetches global Visited & Bucket List counts for a location via Supabase RPC
+ * `get_location_stats(p_location_id)`, with a lightweight in-memory cache.
+ */
+export async function fetchLocationStats(locationId: string): Promise<LocationStats> {
+  if (!locationId) {
+    return { visitedCount: 0, bucketListCount: 0 };
+  }
+
+  const cached = locationStatsCache.get(locationId);
+  if (cached && Date.now() - cached.fetchedAt < LOCATION_STATS_TTL_MS) {
+    return cached.stats;
+  }
+
+  const inFlight = pendingStatsRequests.get(locationId);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  if (!supabase) {
+    return { visitedCount: 0, bucketListCount: 0 };
+  }
+
+  const request = (async (): Promise<LocationStats> => {
+    try {
+      const { data, error } = await supabase.rpc('get_location_stats', {
+        p_location_id: locationId,
+      });
+
+      if (error || !data) {
+        return cached?.stats ?? { visitedCount: 0, bucketListCount: 0 };
+      }
+
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | {
+            visited_count?: number | string | null;
+            bucket_list_count?: number | string | null;
+            visitedCount?: number | string | null;
+            bucketListCount?: number | string | null;
+          }
+        | undefined;
+
+      const stats: LocationStats = {
+        visitedCount: Math.max(0, Number(row?.visited_count ?? row?.visitedCount ?? 0) || 0),
+        bucketListCount: Math.max(
+          0,
+          Number(row?.bucket_list_count ?? row?.bucketListCount ?? 0) || 0
+        ),
+      };
+
+      locationStatsCache.set(locationId, { stats, fetchedAt: Date.now() });
+      return stats;
+    } catch {
+      return cached?.stats ?? { visitedCount: 0, bucketListCount: 0 };
+    } finally {
+      pendingStatsRequests.delete(locationId);
+    }
+  })();
+
+  pendingStatsRequests.set(locationId, request);
+  return request;
+}
+
+export function adjustCachedLocationStats(
+  locationId: string,
+  delta: { visitedDelta?: number; bucketDelta?: number }
+): LocationStats {
+  const existing = locationStatsCache.get(locationId)?.stats ?? {
+    visitedCount: 0,
+    bucketListCount: 0,
+  };
+  const updated: LocationStats = {
+    visitedCount: Math.max(0, existing.visitedCount + (delta.visitedDelta ?? 0)),
+    bucketListCount: Math.max(0, existing.bucketListCount + (delta.bucketDelta ?? 0)),
+  };
+  locationStatsCache.set(locationId, { stats: updated, fetchedAt: Date.now() });
+  return updated;
+}
+
 const STORAGE_KEY = 'cinephileatlas_passport_v2';
 const LEGACY_V1_KEY = 'cinephileatlas_user_progress_v1';
 const LEGACY_FILMATLAS_KEY = 'filmatlas_user_progress_v1';

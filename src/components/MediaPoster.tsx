@@ -1,17 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Film, Gamepad2, Sparkles, Tv } from 'lucide-react';
 import { normalizeImageUrl, resolveMediaPoster } from '../services/posterService';
+import { fetchTitleDetails } from '../services/titleMetadataService';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 
 interface MediaPosterProps {
   title: string;
   mediaType?: string;
   releaseYear?: number;
+  tmdbId?: number;
   genre?: string;
   proofImageUrl?: string | null;
   posterUrl?: string | null;
   imageUrl?: string | null;
-  variant?: 'poster' | 'card' | 'banner';
+  variant?: 'poster' | 'poster-fluid' | 'card' | 'banner' | 'thumb';
   alt?: string;
   className?: string;
   imgClassName?: string;
@@ -22,6 +24,7 @@ export function MediaPoster({
   title,
   mediaType: rawMediaType,
   releaseYear,
+  tmdbId,
   genre,
   proofImageUrl,
   posterUrl,
@@ -51,7 +54,7 @@ export function MediaPoster({
     setIsResolving(false);
   }, [title, mediaType, releaseYear, normalizedInitial]);
 
-  // Trigger zero-key resolver when initial image is missing or errored
+  // Trigger cached metadata + poster resolver when initial image is missing or errored
   useEffect(() => {
     if (normalizedProof) return;
     if (normalizedInitial && !initialFailed) return;
@@ -60,18 +63,36 @@ export function MediaPoster({
     let active = true;
     setIsResolving(true);
 
-    resolveMediaPoster(title, mediaType, releaseYear)
-      .then((found) => {
+    const resolveWaterfall = async () => {
+      try {
+        let found: string | null = null;
+
+        if (mediaType !== 'game') {
+          const details = await fetchTitleDetails({
+            tmdbId,
+            title,
+            year: releaseYear,
+            mediaType,
+          });
+          found = normalizeImageUrl(details?.posterUrl);
+        }
+
+        if (!found) {
+          found = await resolveMediaPoster(title, mediaType, releaseYear);
+        }
+
         if (!active) return;
         if (found && found !== normalizedInitial) {
           setResolvedUrl(found);
         } else {
           setResolvedFailed(true);
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setIsResolving(false);
-      });
+      }
+    };
+
+    void resolveWaterfall();
 
     return () => {
       active = false;
@@ -82,6 +103,7 @@ export function MediaPoster({
     initialFailed,
     resolvedUrl,
     resolvedFailed,
+    tmdbId,
     title,
     mediaType,
     releaseYear,
@@ -100,7 +122,11 @@ export function MediaPoster({
       ? 'relative aspect-[16/10] w-full overflow-hidden bg-zinc-950'
       : variant === 'banner'
         ? 'relative w-full h-36 sm:h-40 rounded-xl overflow-hidden bg-zinc-950 border border-white/10'
-        : 'relative shrink-0 w-24 h-36 rounded-xl overflow-hidden shadow-md bg-zinc-950 border border-white/15';
+        : variant === 'thumb'
+          ? 'relative shrink-0 w-8 h-12 rounded-md overflow-hidden bg-zinc-950 border border-white/15'
+          : variant === 'poster-fluid'
+            ? 'relative w-full aspect-[2/3] rounded-lg overflow-hidden shadow-md bg-zinc-950 border border-white/10'
+            : 'relative shrink-0 w-24 h-36 rounded-xl overflow-hidden shadow-md bg-zinc-950 border border-white/15';
 
   const categoryIcon =
     mediaType === 'game' ? (
@@ -157,7 +183,7 @@ export function MediaPoster({
 
           <div
             className={`flex-1 flex flex-col justify-between ${
-              variant === 'poster' ? 'p-2.5' : 'p-3.5'
+              variant === 'poster' || variant === 'poster-fluid' ? 'p-2.5' : 'p-3.5'
             }`}
           >
             <div className="flex items-center justify-between text-white/80">
@@ -169,7 +195,7 @@ export function MediaPoster({
               ) : null}
             </div>
 
-            {variant === 'poster' ? (
+            {variant === 'poster' || variant === 'poster-fluid' ? (
               <div className="space-y-1">
                 <div className="font-[family-name:var(--font-editorial)] text-xs font-bold leading-tight line-clamp-3 tracking-tight drop-shadow-xs">
                   {title}
@@ -178,7 +204,7 @@ export function MediaPoster({
                   {genre ?? style.label}
                 </div>
               </div>
-            ) : (
+            ) : variant === 'thumb' ? null : (
               <div className="flex items-center justify-center opacity-20 pb-4">
                 <span style={{ color: style.fill }} className="scale-150">
                   {categoryIcon}

@@ -29,6 +29,7 @@ export interface NewLocationSubmissionInput {
   lat: number;
   lng: number;
   proofFile: File;
+  sceneVerified?: boolean;
 }
 
 const IDB_NAME = 'cinephileatlas-community-db';
@@ -280,6 +281,8 @@ class SubmissionsService {
       sceneNote: input.sceneNote.trim(),
       posterAccent: pinStyle.fill,
       sceneStillUrl,
+      proofImageUrl: sceneStillUrl,
+      sceneVerified: Boolean(input.sceneVerified),
       isCommunityPin: true,
       createdAt,
     };

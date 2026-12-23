@@ -39,6 +39,7 @@ import {
 import { searchGlobalMovieLocations } from './services/wikidataService';
 import type {
   ActiveTour,
+  AddLocationPrefill,
   CollectionId,
   EraFilter,
   FilmingLocation,
@@ -195,6 +196,7 @@ export function App() {
 
   // Add Location Flow
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addModalPrefill, setAddModalPrefill] = useState<AddLocationPrefill | null>(null);
   const [isPickingOnMap, setIsPickingOnMap] = useState(false);
   const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -312,7 +314,7 @@ export function App() {
   }, []);
 
   const handleCloseProfile = useCallback(() => {
-    if (window.location.pathname !== '/') {
+    if (window.location.pathname.toLowerCase().startsWith('/u/')) {
       window.history.pushState({}, '', '/');
     }
     setProfileRouteUsername(null);
@@ -529,6 +531,19 @@ export function App() {
     [markWelcomeSeen]
   );
 
+  const handleOpenSpotFromCard = useCallback(
+    (location: FilmingLocation) => {
+      const nextPath = `/spot/${encodeURIComponent(location.id)}`;
+      if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+        window.history.pushState({ spotId: location.id }, '', nextPath);
+      }
+      setProfileRouteUsername(null);
+      setIsPassportOpen(false);
+      handleSelectLocation(location);
+    },
+    [handleSelectLocation]
+  );
+
   const handleSearchQueryChange = useCallback(
     (val: string) => {
       if (val.trim().length > 0) {
@@ -619,9 +634,22 @@ export function App() {
   const handleResetGlobe = useCallback(() => {
     setSelectedLocation(null);
     setActiveTour(null);
+    setActiveCollectionId(null);
+    setSearchQuery('');
+    setCompareFriend(null);
     clearSpotUrlIfPresent();
     setResetNonce((prev) => prev + 1);
   }, [clearSpotUrlIfPresent]);
+
+  const handleOpenAddWithPrefill = useCallback(
+    (prefill: AddLocationPrefill) => {
+      markWelcomeSeen();
+      setAddModalPrefill(prefill);
+      setIsAddModalOpen(true);
+      setIsPickingOnMap(false);
+    },
+    [markWelcomeSeen]
+  );
 
   const handleToggleMapStyle = useCallback(() => {
     setMapStyle((prev) => (prev === 'cinema-dark' ? 'classic-atlas' : 'cinema-dark'));
@@ -748,6 +776,7 @@ export function App() {
       addCommunityLocation(created);
       handleResetAllFilters();
       setIsAddModalOpen(false);
+      setAddModalPrefill(null);
       setIsPickingOnMap(false);
       setPickedCoords(null);
       setSelectedLocation(created);
@@ -882,9 +911,11 @@ export function App() {
         isLocatingUser={isLocatingUser}
         onSurpriseMe={handleSurpriseMe}
         onOpenAddLocation={() => {
+          setAddModalPrefill(null);
           setIsAddModalOpen(true);
           setIsPickingOnMap(false);
         }}
+        onOpenAddWithPrefill={handleOpenAddWithPrefill}
         hideBottomRailOnMobile={
           Boolean(selectedLocation) || isPickingOnMap || isNearMeOpen
         }
@@ -964,7 +995,7 @@ export function App() {
         onChangePassportFilter={setPassportFilter}
         onToggleVisited={handleToggleVisited}
         onToggleBucketList={handleToggleBucketList}
-        onSelectLocation={handleSelectLocation}
+        onSelectLocation={handleOpenSpotFromCard}
         onCompareFriend={(data) => setCompareFriend(data)}
         onOpenProfile={handleOpenProfile}
         onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
@@ -1051,7 +1082,7 @@ export function App() {
         allLocations={allLocations}
         googleMapsApiKey={googleMapsApiKey}
         onClose={handleCloseProfile}
-        onSelectLocation={handleSelectLocation}
+        onSelectLocation={handleOpenSpotFromCard}
         onCompareFriend={(data) => setCompareFriend(data)}
         onFriendshipsChanged={() => void refreshPendingFriendRequests()}
       />
@@ -1059,6 +1090,7 @@ export function App() {
       {/* Public "+ Add Filming Location" Modal */}
       <AddLocationModal
         isOpen={isAddModalOpen}
+        initialPrefill={addModalPrefill}
         isPickingOnMap={isPickingOnMap}
         pickedCoords={pickedCoords}
         hasGoogleMapsKey={hasApiKey}
@@ -1066,6 +1098,7 @@ export function App() {
         onCoordsPicked={handleCoordsPicked}
         onClose={() => {
           setIsAddModalOpen(false);
+          setAddModalPrefill(null);
           setIsPickingOnMap(false);
         }}
         onLocationSubmitted={handleLocationSubmitted}

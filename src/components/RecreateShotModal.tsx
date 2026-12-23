@@ -10,10 +10,10 @@ import {
   EyeOff,
   Loader2,
   RotateCcw,
-  Share2,
   Sparkles,
   X,
 } from 'lucide-react';
+import { savePhotoToDevice } from '../utils/savePhotoToDevice';
 
 interface RecreateShotModalProps {
   isOpen: boolean;
@@ -23,6 +23,7 @@ interface RecreateShotModalProps {
   movieStillUrl: string | null;
   hasExistingRecreatedShot?: boolean;
   onSaveToPassport?: (thumbnailDataUrl: string) => Promise<void> | void;
+  onNotify?: (title: string, subtitle?: string) => void;
 }
 
 async function createCompactThumbnailDataUrl(sourceDataUrl: string): Promise<string> {
@@ -57,6 +58,7 @@ export const RecreateShotModal = memo(function RecreateShotModal({
   movieStillUrl,
   hasExistingRecreatedShot = false,
   onSaveToPassport,
+  onNotify,
 }: RecreateShotModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -72,6 +74,8 @@ export const RecreateShotModal = memo(function RecreateShotModal({
 
   const [isSavingPassport, setIsSavingPassport] = useState(false);
   const [savedToPassport, setSavedToPassport] = useState(false);
+  const [isSavingGallery, setIsSavingGallery] = useState(false);
+  const [savedToGallery, setSavedToGallery] = useState(false);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -113,6 +117,8 @@ export const RecreateShotModal = memo(function RecreateShotModal({
       setCollageUnavailable(false);
       setSavedToPassport(false);
       setIsSavingPassport(false);
+      setSavedToGallery(false);
+      setIsSavingGallery(false);
       return;
     }
 
@@ -213,6 +219,7 @@ export const RecreateShotModal = memo(function RecreateShotModal({
     const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
     setCapturedPhotoUrl(dataUrl);
     setSavedToPassport(false);
+    setSavedToGallery(false);
 
     if (movieStillUrl) {
       setExportMode('collage');
@@ -236,37 +243,29 @@ export const RecreateShotModal = memo(function RecreateShotModal({
     }
   };
 
-  const handleShareOrDownload = async () => {
+  const handleSaveToGallery = async () => {
     const activeUrl =
       exportMode === 'collage' && collageDataUrl ? collageDataUrl : capturedPhotoUrl;
-    if (!activeUrl) return;
+    if (!activeUrl || isSavingGallery) return;
 
-    const safeTitle = movieTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const filename = `cinephileatlas-${safeTitle}-recreation.jpg`;
+    const slug =
+      movieTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'shot';
+    const filename = `cinephileatlas-${slug}-${Date.now()}.jpg`;
 
+    setIsSavingGallery(true);
     try {
-      const res = await fetch(activeUrl);
-      const blob = await res.blob();
-      const file = new File([blob], filename, { type: 'image/jpeg' });
-
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: `${movieTitle} at ${realSpot}`,
-          text: `Recreated this ${movieTitle} filming shot at ${realSpot} with CinephileAtlas (cinephileatlas.com)!`,
-          files: [file],
-        });
-        return;
+      const outcome = await savePhotoToDevice(activeUrl, filename);
+      if (outcome !== 'cancelled') {
+        setSavedToGallery(true);
+        onNotify?.('Saved to device!', `${movieTitle} · ${realSpot}`);
+        window.setTimeout(() => setSavedToGallery(false), 3000);
       }
-    } catch {
-      // Fallback to direct download
+    } finally {
+      setIsSavingGallery(false);
     }
-
-    const link = document.createElement('a');
-    link.href = activeUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   if (!isOpen) return null;
@@ -385,6 +384,7 @@ export const RecreateShotModal = memo(function RecreateShotModal({
                     setCapturedPhotoUrl(null);
                     setCollageDataUrl(null);
                     setSavedToPassport(false);
+                    setSavedToGallery(false);
                   }}
                   className="min-h-[46px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -424,15 +424,22 @@ export const RecreateShotModal = memo(function RecreateShotModal({
 
                 <button
                   type="button"
-                  onClick={() => void handleShareOrDownload()}
-                  className="min-h-[46px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => void handleSaveToGallery()}
+                  disabled={isSavingGallery}
+                  className={`min-h-[46px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    savedToGallery
+                      ? 'bg-emerald-600'
+                      : 'bg-blue-600 hover:bg-blue-500 disabled:opacity-60'
+                  }`}
                 >
-                  {typeof navigator.share === 'function' ? (
-                    <Share2 className="w-4 h-4" />
+                  {isSavingGallery ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : savedToGallery ? (
+                    <CheckCircle2 className="w-4 h-4" />
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  <span>Save / Share</span>
+                  <span>{savedToGallery ? 'Saved to device!' : 'Save to Gallery'}</span>
                 </button>
               </div>
             </>

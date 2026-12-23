@@ -38,8 +38,17 @@ import {
   submitLocationReport,
   type ReportReason,
 } from '../services/moderationService';
-import { normalizeImageUrl, resolveMediaPoster } from '../services/posterService';
+import { normalizeImageUrl } from '../services/posterService';
+import {
+  fetchTitleDetails,
+  type TitleDetails,
+} from '../services/titleMetadataService';
 import { fetchTmdbMovieMetadata, type TmdbMovieMetadata } from '../services/tmdbService';
+import {
+  adjustCachedLocationStats,
+  fetchLocationStats,
+  type LocationStats,
+} from '../services/userProgressService';
 import type { FilmingLocation } from '../types/location';
 import { formatDistance, haversineDistanceKm } from '../utils/geoUtils';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
@@ -77,6 +86,23 @@ interface DetailDrawerProps {
 
 type DrawerTab = 'overview' | 'streetview';
 const GPS_VERIFY_RADIUS_METERS = 250;
+
+function LetterboxdDots() {
+  return (
+    <svg
+      width="16"
+      height="6"
+      viewBox="0 0 18 6"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <circle cx="3" cy="3" r="2.6" fill="#FF8000" />
+      <circle cx="9" cy="3" r="2.6" fill="#00E054" />
+      <circle cx="15" cy="3" r="2.6" fill="#40BCF4" />
+    </svg>
+  );
+}
 
 export const DetailDrawer = memo(function DetailDrawer({
   location,
@@ -136,7 +162,8 @@ export const DetailDrawer = memo(function DetailDrawer({
     rating: null,
     youtubeTrailerKey: null,
   });
-  const [resolvedSliderStill, setResolvedSliderStill] = useState<string | null>(null);
+  const [titleDetails, setTitleDetails] = useState<TitleDetails | null>(null);
+  const [locationStats, setLocationStats] = useState<LocationStats | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<{
     startY: number;
@@ -170,6 +197,23 @@ export const DetailDrawer = memo(function DetailDrawer({
     if (!location) return;
     let active = true;
 
+    setLocationStats(null);
+    fetchLocationStats(location.id).then((stats) => {
+      if (active) setLocationStats(stats);
+    });
+
+    setTitleDetails(null);
+    const normalizedMt = normalizeMediaType(location.mediaType);
+    if (normalizedMt !== 'game') {
+      fetchTitleDetails({
+        title: location.movieTitle,
+        year: location.releaseYear,
+        mediaType: normalizedMt,
+      }).then((details) => {
+        if (active) setTitleDetails(details);
+      });
+    }
+
     setTmdbMeta({
       posterUrl: location.tmdbPosterUrl ?? null,
       backdropUrl: location.tmdbBackdropUrl ?? null,
@@ -193,19 +237,6 @@ export const DetailDrawer = memo(function DetailDrawer({
         });
       }
     });
-
-    if (!location.proofImageUrl && !location.sceneStillUrl && !location.tmdbBackdropUrl) {
-      setResolvedSliderStill(null);
-      resolveMediaPoster(
-        location.movieTitle,
-        normalizeMediaType(location.mediaType),
-        location.releaseYear
-      ).then((url) => {
-        if (active) setResolvedSliderStill(url);
-      });
-    } else {
-      setResolvedSliderStill(null);
-    }
 
     return () => {
       active = false;
@@ -234,20 +265,43 @@ export const DetailDrawer = memo(function DetailDrawer({
   const storyLocationName = location.fictionalLocation || location.movieSetting;
   const accessStatus = location.accessStatus ?? 'public';
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
-  const imdbUrl = location.imdbId ? `https://www.imdb.com/title/${location.imdbId}/` : null;
+  const resolvedImdbUrl =
+    titleDetails?.imdbUrl ??
+    (location.imdbId ? `https://www.imdb.com/title/${location.imdbId}` : null);
+  const resolvedTmdbRating = titleDetails?.tmdbRating ?? tmdbMeta.rating;
+  const resolvedPosterUrl = titleDetails?.posterUrl ?? tmdbMeta.posterUrl ?? location.tmdbPosterUrl;
+  const resolvedOverview = titleDetails?.overview ?? tmdbMeta.overview;
 
-  const movieStillUrl =
-    normalizeImageUrl(location.proofImageUrl) ||
-    normalizeImageUrl(location.sceneStillUrl) ||
-    normalizeImageUrl(tmdbMeta.backdropUrl) ||
-    resolvedSliderStill ||
-    null;
+  // Strict Visibility Gate: comparison slider renders ONLY for verified user-uploaded scene photos
+  const hasVerifiedSceneComparison =
+    location.sceneVerified === true && Boolean(location.proofImageUrl);
+  const verifiedComparisonStillUrl = hasVerifiedSceneComparison
+    ? normalizeImageUrl(location.proofImageUrl)
+    : null;
   const streetViewStaticUrl = googleMapsApiKey
     ? `https://maps.googleapis.com/maps/api/streetview?size=800x450&location=${location.lat},${location.lng}&return_error_code=true&key=${encodeURIComponent(
         googleMapsApiKey
       )}`
     : null;
   const realLifeUrl = normalizeImageUrl(location.realLifePhotoUrl) || streetViewStaticUrl;
+
+  const handleToggleVisitedClick = () => {
+    if (user) {
+      const visitedDelta = isVisited ? -1 : 1;
+      const updated = adjustCachedLocationStats(location.id, { visitedDelta });
+      setLocationStats(updated);
+    }
+    onToggleVisited(location);
+  };
+
+  const handleToggleBucketClick = () => {
+    if (user) {
+      const bucketDelta = isBucketListed ? -1 : 1;
+      const updated = adjustCachedLocationStats(location.id, { bucketDelta });
+      setLocationStats(updated);
+    }
+    onToggleBucketList(location);
+  };
 
   const youtubeVideoId =
     extractYoutubeId(location.youtubeTrailerUrl) || tmdbMeta.youtubeTrailerKey || null;
@@ -346,6 +400,9 @@ export const DetailDrawer = memo(function DetailDrawer({
         const distMeters = distKm * 1000;
 
         if (distMeters <= GPS_VERIFY_RADIUS_METERS) {
+          if (user && !isVisited) {
+            setLocationStats(adjustCachedLocationStats(location.id, { visitedDelta: 1 }));
+          }
           onGpsVerifyLocation(location);
           setGpsFeedback({
             kind: 'success',
@@ -589,17 +646,44 @@ export const DetailDrawer = memo(function DetailDrawer({
         >
           {/* Top Poster + Title Header */}
           <div className="flex items-start gap-4">
-            <MediaPoster
-              key={location.id}
-              title={location.movieTitle}
-              mediaType={mediaType}
-              releaseYear={location.releaseYear}
-              genre={location.genres[0]}
-              proofImageUrl={location.proofImageUrl}
-              posterUrl={tmdbMeta.posterUrl ?? location.tmdbPosterUrl}
-              imageUrl={location.wikidataImageUrl}
-              variant="poster"
-            />
+            {titleDetails?.letterboxdUrl ? (
+              <a
+                href={titleDetails.letterboxdUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open ${location.movieTitle} on Letterboxd`}
+                className="group relative block shrink-0 rounded-xl transition-all hover:ring-1 hover:ring-white/25"
+              >
+                <MediaPoster
+                  key={location.id}
+                  title={location.movieTitle}
+                  mediaType={mediaType}
+                  releaseYear={location.releaseYear}
+                  genre={location.genres[0]}
+                  proofImageUrl={location.proofImageUrl}
+                  posterUrl={resolvedPosterUrl}
+                  imageUrl={location.wikidataImageUrl}
+                  variant="poster"
+                >
+                  <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-zinc-950/90 backdrop-blur-md border border-white/15 text-[8px] font-bold whitespace-nowrap text-zinc-100 shadow-md">
+                    <LetterboxdDots />
+                    <span>Letterboxd ↗</span>
+                  </span>
+                </MediaPoster>
+              </a>
+            ) : (
+              <MediaPoster
+                key={location.id}
+                title={location.movieTitle}
+                mediaType={mediaType}
+                releaseYear={location.releaseYear}
+                genre={location.genres[0]}
+                proofImageUrl={location.proofImageUrl}
+                posterUrl={resolvedPosterUrl}
+                imageUrl={location.wikidataImageUrl}
+                variant="poster"
+              />
+            )}
 
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-2">
@@ -620,26 +704,86 @@ export const DetailDrawer = memo(function DetailDrawer({
                 <span>{location.releaseYear}</span>
                 <span>•</span>
                 <span className="font-sans">{location.continent}</span>
-                {tmdbMeta.rating && (
-                  <>
-                    <span>•</span>
-                    <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                      {tmdbMeta.rating}
-                    </span>
-                  </>
-                )}
-                {imdbUrl && (
-                  <a
-                    href={imdbUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950 font-extrabold text-[10px] hover:bg-amber-300 transition-colors"
-                  >
-                    IMDb
-                  </a>
-                )}
               </div>
+
+              {/* Compact Rating & External Links Strip */}
+              {(titleDetails?.imdbRating ||
+                resolvedTmdbRating ||
+                resolvedImdbUrl ||
+                titleDetails?.letterboxdUrl) && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {titleDetails?.imdbRating ? (
+                    resolvedImdbUrl ? (
+                      <a
+                        href={resolvedImdbUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={
+                          titleDetails.imdbVotes
+                            ? `${titleDetails.imdbVotes} IMDb votes`
+                            : 'IMDb rating'
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-[11px] font-bold transition-colors"
+                      >
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                        <span>IMDb ★ {titleDetails.imdbRating.toFixed(1)}</span>
+                      </a>
+                    ) : (
+                      <span
+                        title={
+                          titleDetails.imdbVotes
+                            ? `${titleDetails.imdbVotes} IMDb votes`
+                            : 'IMDb rating'
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/45 text-amber-200 text-[11px] font-bold"
+                      >
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                        <span>IMDb ★ {titleDetails.imdbRating.toFixed(1)}</span>
+                      </span>
+                    )
+                  ) : resolvedTmdbRating ? (
+                    resolvedImdbUrl ? (
+                      <a
+                        href={resolvedImdbUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-zinc-100 text-[11px] font-semibold transition-colors"
+                      >
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                        <span>TMDB ★ {resolvedTmdbRating.toFixed(1)}</span>
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-zinc-100 text-[11px] font-semibold">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                        <span>TMDB ★ {resolvedTmdbRating.toFixed(1)}</span>
+                      </span>
+                    )
+                  ) : null}
+
+                  {resolvedImdbUrl && !titleDetails?.imdbRating && (
+                    <a
+                      href={resolvedImdbUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-[10px] transition-colors"
+                    >
+                      IMDb ↗
+                    </a>
+                  )}
+
+                  {titleDetails?.letterboxdUrl && (
+                    <a
+                      href={titleDetails.letterboxdUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-200 text-[11px] font-semibold transition-colors"
+                    >
+                      <LetterboxdDots />
+                      <span>Letterboxd ↗</span>
+                    </a>
+                  )}
+                </div>
+              )}
 
               {/* Media Type + Genre + Community + GPS Stamp Badges */}
               <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -701,31 +845,41 @@ export const DetailDrawer = memo(function DetailDrawer({
           </div>
 
           {/* Passport Quick Toggles + Share Spot + Watch Trailer */}
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="mt-4 grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => onToggleVisited(location)}
-              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              onClick={handleToggleVisitedClick}
+              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                 isVisited
                   ? 'bg-emerald-600 text-white border-emerald-400 shadow-xs'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{isVisited ? 'Visited' : 'Visited (+10)'}</span>
+              <span className="truncate">{isVisited ? 'Visited' : 'Visited (+10)'}</span>
+              {locationStats !== null && (
+                <span className="font-mono text-[11px] opacity-85 shrink-0">
+                  · {locationStats.visitedCount.toLocaleString()}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => onToggleBucketList(location)}
-              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              onClick={handleToggleBucketClick}
+              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                 isBucketListed
                   ? 'bg-amber-500 text-zinc-950 border-amber-300 font-bold shadow-xs'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/10'
               }`}
             >
               <Bookmark className="w-4 h-4 shrink-0" />
-              <span>Bucket List</span>
+              <span className="truncate">Bucket List</span>
+              {locationStats !== null && (
+                <span className="font-mono text-[11px] opacity-85 shrink-0">
+                  · {locationStats.bucketListCount.toLocaleString()}
+                </span>
+              )}
             </button>
 
             <button
@@ -810,7 +964,7 @@ export const DetailDrawer = memo(function DetailDrawer({
                     {gpsFeedback.kind === 'far' && !isVisited && (
                       <button
                         type="button"
-                        onClick={() => onToggleVisited(location)}
+                        onClick={handleToggleVisitedClick}
                         className="mt-2 px-3 py-1.5 rounded-lg bg-white text-zinc-950 text-[11px] font-bold cursor-pointer"
                       >
                         Log Standard Visit (+10 XP)
@@ -908,14 +1062,16 @@ export const DetailDrawer = memo(function DetailDrawer({
             </div>
           ) : (
             <>
-              {/* Interactive Movie/In-Game vs. Real Life Photo Comparison Slider */}
-              <MovieVsRealSlider
-                movieStillUrl={movieStillUrl}
-                realLifeUrl={realLifeUrl}
-                movieTitle={location.movieTitle}
-                realSpot={location.realSpot}
-                mediaType={mediaType}
-              />
+              {/* Interactive Movie/In-Game vs. Real Life Slider (strictly gated on verified scene photo) */}
+              {hasVerifiedSceneComparison && verifiedComparisonStillUrl && realLifeUrl && (
+                <MovieVsRealSlider
+                  movieStillUrl={verifiedComparisonStillUrl}
+                  realLifeUrl={realLifeUrl}
+                  movieTitle={location.movieTitle}
+                  realSpot={location.realSpot}
+                  mediaType={mediaType}
+                />
+              )}
 
               {/* Recreate the Shot Camera Overlay Button */}
               <button
@@ -1035,13 +1191,13 @@ export const DetailDrawer = memo(function DetailDrawer({
               </div>
 
               {/* TMDB Synopsis when available */}
-              {tmdbMeta.overview && (
+              {resolvedOverview && (
                 <div className="mt-4 p-3 rounded-xl bg-zinc-900/75 border border-white/10">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
                     Synopsis (TMDB)
                   </div>
                   <p className="text-xs text-zinc-300 leading-relaxed line-clamp-4 select-text">
-                    {tmdbMeta.overview}
+                    {resolvedOverview}
                   </p>
                 </div>
               )}
@@ -1374,9 +1530,15 @@ export const DetailDrawer = memo(function DetailDrawer({
         onClose={() => setIsCameraOpen(false)}
         movieTitle={location.movieTitle}
         realSpot={location.realSpot}
-        movieStillUrl={movieStillUrl}
+        movieStillUrl={verifiedComparisonStillUrl}
         hasExistingRecreatedShot={Boolean(recreatedPhotoUrl)}
-        onSaveToPassport={(thumb) => onSaveRecreatedShot(location, thumb)}
+        onSaveToPassport={async (thumb) => {
+          if (user && !isVisited) {
+            setLocationStats(adjustCachedLocationStats(location.id, { visitedDelta: 1 }));
+          }
+          await onSaveRecreatedShot(location, thumb);
+        }}
+        onNotify={onNotify}
       />
     </>
   );

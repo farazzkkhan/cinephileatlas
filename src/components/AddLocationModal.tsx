@@ -16,15 +16,17 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { createCommunityLocation } from '../services/communityLocationsService';
+import { verifyScenePhotoWithAI } from '../services/sceneVerificationService';
 import {
   detectShotDiffersFromSet,
   isFirebaseConfigured,
   submissionsService,
 } from '../services/submissionsService';
-import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
+import type { AccessStatus, AddLocationPrefill, FilmingLocation, MediaType } from '../types/location';
 
 interface AddLocationModalProps {
   isOpen: boolean;
+  initialPrefill?: AddLocationPrefill | null;
   isPickingOnMap: boolean;
   pickedCoords: { lat: number; lng: number } | null;
   hasGoogleMapsKey: boolean;
@@ -50,6 +52,7 @@ const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export const AddLocationModal = memo(function AddLocationModal({
   isOpen,
+  initialPrefill,
   isPickingOnMap,
   pickedCoords,
   hasGoogleMapsKey,
@@ -74,13 +77,28 @@ export const AddLocationModal = memo(function AddLocationModal({
 
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
+  const [prefillPosterUrl, setPrefillPosterUrl] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'publishing'>('idle');
+  const [submitStage, setSubmitStage] = useState<
+    'idle' | 'verifying' | 'uploading' | 'publishing'
+  >('idle');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen || !initialPrefill?.title?.trim()) return;
+    setMovieTitle(initialPrefill.title.trim());
+    if (initialPrefill.releaseYear) {
+      setReleaseYear(String(initialPrefill.releaseYear));
+    }
+    if (initialPrefill.mediaType) {
+      setMediaType(initialPrefill.mediaType);
+    }
+    setPrefillPosterUrl(initialPrefill.posterUrl ?? null);
+  }, [isOpen, initialPrefill]);
 
   useEffect(() => {
     return () => {
@@ -197,6 +215,7 @@ export const AddLocationModal = memo(function AddLocationModal({
     setSceneNote('');
     setYoutubeTrailerUrl('');
     setAddressQuery('');
+    setPrefillPosterUrl(null);
     clearProof();
     setValidationError(null);
   };
@@ -240,8 +259,15 @@ export const AddLocationModal = memo(function AddLocationModal({
       sceneNote.trim() || `Filmed on location at ${realLocationName.trim()}.`;
 
     setIsSubmitting(true);
-    setSubmitStage('uploading');
+    setSubmitStage('verifying');
     try {
+      const aiCheck = await verifyScenePhotoWithAI(proofFile, {
+        title: movieTitle.trim(),
+        locationName: realLocationName.trim(),
+        mediaType,
+      });
+
+      setSubmitStage('uploading');
       let created: FilmingLocation;
       if (isSupabaseReady) {
         if (!user) {
@@ -265,6 +291,7 @@ export const AddLocationModal = memo(function AddLocationModal({
           lat: pickedCoords.lat,
           lng: pickedCoords.lng,
           proofFile,
+          sceneVerified: aiCheck.approved,
           onStageChange: (stage) => setSubmitStage(stage),
         });
       } else {
@@ -284,7 +311,12 @@ export const AddLocationModal = memo(function AddLocationModal({
           lat: pickedCoords.lat,
           lng: pickedCoords.lng,
           proofFile,
+          sceneVerified: aiCheck.approved,
         });
+      }
+
+      if (prefillPosterUrl && !created.tmdbPosterUrl) {
+        created = { ...created, tmdbPosterUrl: prefillPosterUrl };
       }
 
       resetForm();
@@ -714,9 +746,11 @@ export const AddLocationModal = memo(function AddLocationModal({
             <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-semibold flex items-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
               <span>
-                {submitStage === 'uploading'
-                  ? 'Compressing & uploading screenshot...'
-                  : 'Publishing to global Atlas...'}
+                {submitStage === 'verifying'
+                  ? 'Checking scene match with AI...'
+                  : submitStage === 'uploading'
+                    ? 'Compressing & uploading screenshot...'
+                    : 'Publishing to global Atlas...'}
               </span>
             </div>
           )}
@@ -750,9 +784,11 @@ export const AddLocationModal = memo(function AddLocationModal({
                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>
                   {isSubmitting
-                    ? submitStage === 'uploading'
-                      ? 'Uploading…'
-                      : 'Publishing…'
+                    ? submitStage === 'verifying'
+                      ? 'Checking AI…'
+                      : submitStage === 'uploading'
+                        ? 'Uploading…'
+                        : 'Publishing…'
                     : 'Publish Pin'}
                 </span>
               </button>

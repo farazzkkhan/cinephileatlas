@@ -52,6 +52,7 @@ export interface FilmingLocation {
   wikidataQid?: string;
   sceneStillUrl?: string;
   proofImageUrl?: string;
+  sceneVerified?: boolean;
   realLifePhotoUrl?: string;
   tmdbPosterUrl?: string | null;
   tmdbBackdropUrl?: string | null;
@@ -73,4 +74,11 @@ export interface ActiveTour {
   subtitle: string;
   stops: FilmingLocation[];
   totalDistanceKm: number;
+}
+
+export interface AddLocationPrefill {
+  title: string;
+  releaseYear?: number;
+  mediaType?: MediaType;
+  posterUrl?: string | null;
 }
