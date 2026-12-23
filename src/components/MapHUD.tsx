@@ -470,13 +470,24 @@ export const MapHUD = memo(function MapHUD({
             )}
           </div>
 
-          <a
-            href="/privacy"
-            onClick={onOpenPrivacy}
-            className="pointer-events-auto mb-5 md:mb-4 px-1 text-[10px] font-medium text-zinc-400/75 hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
-          >
-            Privacy
-          </a>
+          <div className="pointer-events-auto mb-5 md:mb-4 px-1 flex items-center gap-2 text-[10px] font-medium text-zinc-400/75">
+            <a
+              href="/privacy"
+              onClick={onOpenPrivacy}
+              className="hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+            >
+              Privacy
+            </a>
+            <span aria-hidden="true" className="text-zinc-600">
+              ·
+            </span>
+            <a
+              href="/locations/"
+              className="hover:text-zinc-200 underline-offset-2 hover:underline transition-colors"
+            >
+              Guides
+            </a>
+          </div>
         </div>
 
         {/* BOTTOM-RIGHT ZONE: Vertical Action Rail */}

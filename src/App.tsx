@@ -60,6 +60,8 @@ const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
 const WELCOME_SEEN_KEY = 'cinephileatlas_welcome_seen';
 const DEFAULT_DOCUMENT_TITLE =
   'CinephileAtlas — Explore Movie, TV & Anime Filming Locations';
+const DEFAULT_DOCUMENT_DESCRIPTION =
+  'CinephileAtlas — Explore real-world movie, TV show, and anime filming locations on an interactive Google Maps globe.';
 
 function isPrivacyPath(pathname: string): boolean {
   return /^\/privacy\/?$/i.test(pathname);
@@ -290,8 +292,31 @@ export function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.title = isPrivacyOpen ? 'Privacy Policy — CinephileAtlas' : DEFAULT_DOCUMENT_TITLE;
-  }, [isPrivacyOpen]);
+    const metaDesc = document.querySelector('meta[name="description"]');
+    const isSpotPath =
+      typeof window !== 'undefined' && window.location.pathname.startsWith('/spot/');
+
+    let nextTitle = DEFAULT_DOCUMENT_TITLE;
+    let nextDescription = DEFAULT_DOCUMENT_DESCRIPTION;
+
+    if (isPrivacyOpen) {
+      nextTitle = 'Privacy Policy — CinephileAtlas';
+      nextDescription =
+        'Read how CinephileAtlas handles Google Sign-In data, Explorer Passports, optional GPS checks, and account deletion.';
+    } else if (profileRouteUsername) {
+      nextTitle = `@${profileRouteUsername} — Explorer Profile | CinephileAtlas`;
+      nextDescription = `Explore @${profileRouteUsername}'s Film Passport, visited filming spots, and badges on CinephileAtlas.`;
+    } else if (selectedLocation && isSpotPath) {
+      nextTitle = `${selectedLocation.movieTitle} at ${selectedLocation.realSpot} | CinephileAtlas`;
+      const rawDesc = `${selectedLocation.movieTitle} (${selectedLocation.releaseYear}) — ${selectedLocation.realSpot} in ${selectedLocation.realCity}, ${selectedLocation.realCountry}. ${selectedLocation.sceneNote}`;
+      nextDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc;
+    }
+
+    document.title = nextTitle;
+    if (metaDesc) {
+      metaDesc.setAttribute('content', nextDescription);
+    }
+  }, [isPrivacyOpen, profileRouteUsername, selectedLocation]);
 
   // Resolve /spot/:id or /?pin=:id deep-link once static + community pins finish loading
   useEffect(() => {
