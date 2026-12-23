@@ -8,7 +8,7 @@ interface PrivacyPageProps {
 }
 
 const SUPPORT_EMAIL =
-  import.meta.env.VITE_SUPPORT_EMAIL?.trim() || 'YOUR_REAL_SUPPORT_EMAIL';
+  import.meta.env.VITE_SUPPORT_EMAIL?.trim() || 'cinephileladka@gmail.com';
 
 export const PrivacyPage = memo(function PrivacyPage({ isOpen, onClose }: PrivacyPageProps) {
   useEffect(() => {
