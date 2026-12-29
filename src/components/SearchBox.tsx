@@ -1,8 +1,25 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Film, Globe2, Loader2, MapPin, PlusCircle, Search, Star, X } from 'lucide-react';
+import {
+  Camera,
+  Film,
+  Globe2,
+  Loader2,
+  MapPin,
+  PlusCircle,
+  Search,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
+import {
+  aiMatchScreenshot,
+  aiVibeSearch,
+  type AiMatchResult,
+} from '../services/aiSearchService';
 import { suggestTitles, type TitleSuggestion } from '../services/titleMetadataService';
 import type { AddLocationPrefill, FilmingLocation } from '../types/location';
-import { normalizeMediaType } from '../utils/mediaPinStyle';
+import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
+import { buildResolvedLocationIndex } from '../utils/resolvePassportLocation';
 import { CinephileAtlasLogo } from './CinephileAtlasLogo';
 import { MediaPoster } from './MediaPoster';
 
@@ -10,7 +27,9 @@ interface SearchBoxProps {
   query: string;
   onQueryChange: (value: string) => void;
   suggestions: FilmingLocation[];
+  allLocations?: FilmingLocation[];
   onSelectLocation: (location: FilmingLocation) => void;
+  onSelectSpot?: (location: FilmingLocation) => void;
   onSearchGlobalDatabase: (query: string) => Promise<{ foundCount: number; error?: string }>;
   onLogoClick?: () => void;
   onOpenAddWithPrefill?: (prefill: AddLocationPrefill) => void;
@@ -22,7 +41,9 @@ export const SearchBox = memo(function SearchBox({
   query,
   onQueryChange,
   suggestions,
+  allLocations = [],
   onSelectLocation,
+  onSelectSpot,
   onSearchGlobalDatabase,
   onLogoClick,
   onOpenAddWithPrefill,
@@ -35,8 +56,24 @@ export const SearchBox = memo(function SearchBox({
   const [globalFeedback, setGlobalFeedback] = useState<string | null>(null);
   const [tier2Results, setTier2Results] = useState<TitleSuggestion[]>([]);
   const [isLoadingTier2, setIsLoadingTier2] = useState(false);
+
+  // AI Vibe Search & Reverse Screenshot Match state
+  const [aiMode, setAiMode] = useState(false);
+  const [aiResults, setAiResults] = useState<AiMatchResult[]>([]);
+  const [aiStatusLabel, setAiStatusLabel] = useState<string | null>(null);
+  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isAiWaking, setIsAiWaking] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const screenshotInputRef = useRef<HTMLInputElement>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  const locationIndex = useMemo(
+    () => buildResolvedLocationIndex(allLocations),
+    [allLocations]
+  );
 
   useEffect(() => {
     setActiveIndex(-1);
@@ -108,11 +145,131 @@ export const SearchBox = memo(function SearchBox({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const showDropdown = isOpen && trimmedQuery.length > 0;
+  const showDropdown =
+    isOpen &&
+    (trimmedQuery.length > 0 ||
+      aiMode ||
+      isAiLoading ||
+      aiResults.length > 0 ||
+      Boolean(aiError));
   const hasExactLocalTitle = suggestions.some(
     (s) => s.movieTitle.toLowerCase() === trimmedQuery.toLowerCase()
   );
   const showGlobalSearchAction = trimmedQuery.length >= 2 && !hasExactLocalTitle;
+
+  const resolvedAiItems = useMemo(() => {
+    return aiResults
+      .map((item) => {
+        const loc =
+          locationIndex.get(item.location_id) ??
+          locationIndex.get(item.location_id.replace(/^community-/, '')) ??
+          null;
+        return loc ? { item, loc } : null;
+      })
+      .filter((x): x is { item: AiMatchResult; loc: FilmingLocation } => Boolean(x));
+  }, [aiResults, locationIndex]);
+
+  const handleRunVibeSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? trimmedQuery).trim();
+    if (q.length < 2) {
+      setAiError('Describe a scene vibe (at least 2 characters), e.g. "rainy neon alley".');
+      return;
+    }
+
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    setAiMode(true);
+    setIsOpen(true);
+    setIsAiLoading(true);
+    setIsAiWaking(false);
+    setAiError(null);
+    setAiStatusLabel(`Vibe matches for "${q}"`);
+
+    const wakeTimer = window.setTimeout(() => {
+      if (!controller.signal.aborted) setIsAiWaking(true);
+    }, 2800);
+
+    try {
+      const res = await aiVibeSearch({ query: q, limit: 8 }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (res.error) {
+        setAiResults([]);
+        setAiError(res.error);
+      } else {
+        setAiResults(res.results);
+        if (res.results.length === 0) {
+          setAiError('No visual vibe matches found yet for that description.');
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setAiError('Could not complete AI vibe search.');
+      }
+    } finally {
+      window.clearTimeout(wakeTimer);
+      if (!controller.signal.aborted) {
+        setIsAiLoading(false);
+        setIsAiWaking(false);
+      }
+    }
+  };
+
+  const handleMatchScreenshotFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    setAiMode(true);
+    setIsOpen(true);
+    setIsAiLoading(true);
+    setIsAiWaking(false);
+    setAiError(null);
+    setAiStatusLabel(`Screenshot matches for "${file.name}"`);
+
+    const wakeTimer = window.setTimeout(() => {
+      if (!controller.signal.aborted) setIsAiWaking(true);
+    }, 2800);
+
+    try {
+      const res = await aiMatchScreenshot(file, controller.signal);
+      if (controller.signal.aborted) return;
+      if (res.error) {
+        setAiResults([]);
+        setAiError(res.error);
+      } else {
+        setAiResults(res.results);
+        if (res.results.length === 0) {
+          setAiError('No close filming spots matched that screenshot yet.');
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setAiError('Could not match screenshot.');
+      }
+    } finally {
+      window.clearTimeout(wakeTimer);
+      if (!controller.signal.aborted) {
+        setIsAiLoading(false);
+        setIsAiWaking(false);
+      }
+      if (screenshotInputRef.current) {
+        screenshotInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSelectAiResult = (loc: FilmingLocation) => {
+    setIsOpen(false);
+    inputRef.current?.blur();
+    if (onSelectSpot) {
+      onSelectSpot(loc);
+    } else {
+      onSelectLocation(loc);
+    }
+  };
 
   const handleSelect = (location: FilmingLocation) => {
     onSelectLocation(location);
@@ -174,7 +331,9 @@ export const SearchBox = memo(function SearchBox({
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (suggestions.length > 0) {
+      if (aiMode && trimmedQuery.length >= 2) {
+        void handleRunVibeSearch();
+      } else if (suggestions.length > 0) {
         const target = activeIndex >= 0 ? suggestions[activeIndex] : suggestions[0];
         if (target) handleSelect(target);
       } else if (showGlobalSearchAction) {
@@ -223,9 +382,19 @@ export const SearchBox = memo(function SearchBox({
             setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search movie, TV, anime, city..."
-          aria-label="Search filming locations by title, real city, or in-movie setting"
+          placeholder={
+            aiMode ? 'Describe a vibe (e.g. rainy neon Tokyo)...' : 'Search movie, TV, anime, city...'
+          }
+          aria-label="Search filming locations by title, real city, in-movie setting, or AI vibe"
           className="flex-1 min-w-0 bg-transparent text-[13px] sm:text-sm text-zinc-100 placeholder:text-zinc-400 focus:outline-none select-text"
+        />
+
+        <input
+          ref={screenshotInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => void handleMatchScreenshotFile(e.target.files?.[0])}
+          className="hidden"
         />
 
         {query ? (
@@ -234,7 +403,10 @@ export const SearchBox = memo(function SearchBox({
             onClick={() => {
               onQueryChange('');
               setGlobalFeedback(null);
-              setIsOpen(false);
+              setAiResults([]);
+              setAiError(null);
+              setAiStatusLabel(null);
+              setIsOpen(aiMode);
               inputRef.current?.focus();
             }}
             aria-label="Clear search"
@@ -248,12 +420,145 @@ export const SearchBox = memo(function SearchBox({
           </span>
         )}
 
+        <button
+          type="button"
+          onClick={() => {
+            const next = !aiMode;
+            setAiMode(next);
+            if (next) {
+              setIsOpen(true);
+              if (trimmedQuery.length >= 2) {
+                void handleRunVibeSearch();
+              }
+            } else {
+              aiAbortRef.current?.abort();
+              setAiResults([]);
+              setAiError(null);
+              setAiStatusLabel(null);
+              setIsAiLoading(false);
+            }
+          }}
+          title="AI Vibe & Screenshot Search"
+          aria-label="Toggle AI Vibe and Screenshot Search"
+          className={`shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            aiMode
+              ? 'bg-amber-500 text-zinc-950 shadow-sm'
+              : 'text-amber-300/85 hover:text-amber-200 hover:bg-white/10'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+        </button>
+
         {rightSlot && <div className="md:hidden shrink-0 flex items-center">{rightSlot}</div>}
       </div>
 
-      {/* 2-Tier Autocomplete Dropdown (floats cleanly above mobile soft keyboard) */}
+      {/* 2-Tier + AI Autocomplete Dropdown (floats cleanly above mobile soft keyboard) */}
       {showDropdown && (
         <div className="absolute left-0 right-0 top-full mt-2 bg-zinc-950/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-white/15 overflow-hidden max-h-[55vh] overflow-y-auto overflow-x-hidden atlas-scroll z-50">
+          {/* AI Vibe Search & Reverse Screenshot Bar */}
+          {(aiMode || trimmedQuery.length >= 2) && (
+            <div className="p-2.5 bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-zinc-900/60 border-b border-white/10 space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {trimmedQuery.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRunVibeSearch()}
+                    disabled={isAiLoading}
+                    className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="truncate">
+                      Search vibes with AI: &ldquo;{trimmedQuery}&rdquo;
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => screenshotInputRef.current?.click()}
+                  disabled={isAiLoading}
+                  className={`${
+                    trimmedQuery.length >= 2 ? 'shrink-0' : 'flex-1'
+                  } min-h-[34px] px-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer`}
+                >
+                  <Camera className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>Match a movie screenshot</span>
+                </button>
+              </div>
+
+              {isAiLoading && (
+                <div className="px-2 py-1.5 rounded-xl bg-zinc-900/80 border border-amber-400/30 text-[11px] text-amber-200 flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+                  <span>
+                    {isAiWaking
+                      ? 'AI engine is waking up (free tier cold start ~30–60s)...'
+                      : 'Running multimodal CLIP match...'}
+                  </span>
+                </div>
+              )}
+
+              {aiError && !isAiLoading && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-zinc-900/85 border border-white/10 text-[11px] text-amber-200/90">
+                  {aiError}
+                </div>
+              )}
+
+              {!isAiLoading && resolvedAiItems.length > 0 && (
+                <div className="rounded-xl overflow-hidden border border-white/10 bg-zinc-950/75">
+                  <div className="px-2.5 py-1 bg-white/5 border-b border-white/10 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    <span className="truncate">{aiStatusLabel ?? 'AI Matches'}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiResults([]);
+                        setAiStatusLabel(null);
+                      }}
+                      className="text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-white/10">
+                    {resolvedAiItems.map(({ item, loc }, idx) => {
+                      const style = getMediaPinStyle(loc.mediaType);
+                      const pct = Math.max(1, Math.min(99, Math.round(item.similarity * 100)));
+                      return (
+                        <li key={`ai-${loc.id}`}>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectAiResult(loc)}
+                            className="w-full text-left px-3 py-2 flex items-center gap-2.5 hover:bg-white/5 transition-colors cursor-pointer"
+                          >
+                            <span
+                              style={{ backgroundColor: style.fill }}
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-bold text-white truncate">
+                                {loc.movieTitle}
+                              </div>
+                              <div className="text-[11px] text-zinc-400 truncate">
+                                {loc.realSpot} · {loc.realCity}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                                idx === 0
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                                  : 'bg-white/10 text-zinc-200 border-white/15'
+                              }`}
+                            >
+                              {idx === 0 ? `Top match · ${pct}%` : `${pct}% match`}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
           {suggestions.length > 0 && (
             <div>
               <div className="px-3.5 py-1.5 bg-white/5 border-b border-white/10 text-[10px] font-bold uppercase tracking-wider text-zinc-400">

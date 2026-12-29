@@ -35,10 +35,20 @@ function vercelApiDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const reqUrl = req.url ?? '';
-        if (
-          !reqUrl.startsWith('/api/title-suggest') &&
-          !reqUrl.startsWith('/api/title-details')
-        ) {
+        let modulePath: string | null = null;
+        if (reqUrl.startsWith('/api/title-suggest')) {
+          modulePath = '/api/title-suggest.ts';
+        } else if (reqUrl.startsWith('/api/title-details')) {
+          modulePath = '/api/title-details.ts';
+        } else if (reqUrl.startsWith('/api/ai-vibe-search')) {
+          modulePath = '/api/ai-vibe-search.ts';
+        } else if (reqUrl.startsWith('/api/ai-match-screenshot')) {
+          modulePath = '/api/ai-match-screenshot.ts';
+        } else if (reqUrl.startsWith('/api/ai-verify-recreation')) {
+          modulePath = '/api/ai-verify-recreation.ts';
+        }
+
+        if (!modulePath) {
           next();
           return;
         }
@@ -53,15 +63,22 @@ function vercelApiDevPlugin(): Plugin {
         if (!process.env.OMDB_API_KEY && localEnv.OMDB_API_KEY) {
           process.env.OMDB_API_KEY = localEnv.OMDB_API_KEY;
         }
-
-        const modulePath = reqUrl.startsWith('/api/title-suggest')
-          ? '/api/title-suggest.ts'
-          : '/api/title-details.ts';
+        if (!process.env.AI_SERVICE_URL && localEnv.AI_SERVICE_URL) {
+          process.env.AI_SERVICE_URL = localEnv.AI_SERVICE_URL;
+        }
+        if (!process.env.AI_SERVICE_SECRET && localEnv.AI_SERVICE_SECRET) {
+          process.env.AI_SERVICE_SECRET = localEnv.AI_SERVICE_SECRET;
+        }
 
         try {
           const mod = (await server.ssrLoadModule(modulePath)) as {
             default: (
-              r: { method?: string; url?: string },
+              r: {
+                method?: string;
+                url?: string;
+                headers?: Record<string, string | string[] | undefined>;
+                on?: (event: string, cb: (chunk?: unknown) => void) => void;
+              },
               s: {
                 status(code: number): unknown;
                 setHeader(name: string, value: string): unknown;
@@ -90,7 +107,17 @@ function vercelApiDevPlugin(): Plugin {
             },
           };
 
-          await mod.default({ method: req.method, url: reqUrl }, responseAdapter);
+          await mod.default(
+            {
+              method: req.method,
+              url: reqUrl,
+              headers: req.headers,
+              on: (event, cb) => {
+                req.on(event, cb as (...args: unknown[]) => void);
+              },
+            },
+            responseAdapter
+          );
         } catch (err) {
           res.statusCode = 500;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');

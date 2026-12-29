@@ -39,7 +39,9 @@ interface MapHUDProps {
   searchQuery: string;
   onSearchQueryChange: (val: string) => void;
   searchSuggestions: FilmingLocation[];
+  allLocations: FilmingLocation[];
   onSelectLocation: (loc: FilmingLocation) => void;
+  onSelectSpot: (loc: FilmingLocation) => void;
   onSearchGlobalDatabase: (q: string) => Promise<{ foundCount: number; error?: string }>;
   activeFilterCount: number;
   hasActiveCollection: boolean;
@@ -88,7 +90,9 @@ export const MapHUD = memo(function MapHUD({
   searchQuery,
   onSearchQueryChange,
   searchSuggestions,
+  allLocations,
   onSelectLocation,
+  onSelectSpot,
   onSearchGlobalDatabase,
   activeFilterCount,
   hasActiveCollection,
@@ -148,7 +152,9 @@ export const MapHUD = memo(function MapHUD({
             query={searchQuery}
             onQueryChange={onSearchQueryChange}
             suggestions={searchSuggestions}
+            allLocations={allLocations}
             onSelectLocation={onSelectLocation}
+            onSelectSpot={onSelectSpot}
             onSearchGlobalDatabase={onSearchGlobalDatabase}
             onLogoClick={onResetGlobe}
             onOpenAddWithPrefill={onOpenAddWithPrefill}

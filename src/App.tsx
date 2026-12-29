@@ -876,6 +876,21 @@ export function App() {
     [removeCommunityLocation, clearSpotUrlIfPresent, triggerCelebration]
   );
 
+  const handleSceneVerified = useCallback(
+    (location: FilmingLocation, proofUrl: string) => {
+      const updated: FilmingLocation = {
+        ...location,
+        sceneVerified: true,
+        proofImageUrl: location.proofImageUrl || proofUrl,
+      };
+      setSelectedLocation((prev) => (prev?.id === location.id ? updated : prev));
+      if (location.isCommunity || location.isCommunityPin) {
+        addCommunityLocation(updated);
+      }
+    },
+    [addCommunityLocation]
+  );
+
   const siblingLocations = useMemo(
     () => getSiblingLocations(selectedLocation),
     [getSiblingLocations, selectedLocation]
@@ -942,7 +957,9 @@ export function App() {
         searchQuery={searchQuery}
         onSearchQueryChange={handleSearchQueryChange}
         searchSuggestions={searchSuggestions}
+        allLocations={allLocations}
         onSelectLocation={handleSelectLocation}
+        onSelectSpot={handleOpenSpotFromCard}
         onSearchGlobalDatabase={handleSearchGlobalDatabase}
         activeFilterCount={activeFilterCount}
         hasActiveCollection={Boolean(activeCollectionId)}
@@ -1112,6 +1129,7 @@ export function App() {
         onOpenProfile={handleOpenProfile}
         onHideCommunityLocation={handleHideCommunityLocation}
         onDeleteCommunityLocation={handleDeleteCommunityLocation}
+        onSceneVerified={handleSceneVerified}
         onNotify={(title, subtitle) => triggerCelebration(title, subtitle ?? '')}
       />
 
