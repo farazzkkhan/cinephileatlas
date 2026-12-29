@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   Award,
   Bookmark,
@@ -79,6 +80,8 @@ interface DetailDrawerProps {
   onStartTitleTour: (title: string, startStop: FilmingLocation) => void;
   onClose: () => void;
   onSelectLocation: (location: FilmingLocation) => void;
+  coLocatedCount?: number;
+  onBackToCoLocated?: () => void;
   onOpenProfile?: (username: string) => void;
   onHideCommunityLocation?: (location: FilmingLocation) => Promise<void>;
   onDeleteCommunityLocation?: (location: FilmingLocation) => Promise<void>;
@@ -123,6 +126,8 @@ export const DetailDrawer = memo(function DetailDrawer({
   onStartTitleTour,
   onClose,
   onSelectLocation,
+  coLocatedCount,
+  onBackToCoLocated,
   onOpenProfile,
   onHideCommunityLocation,
   onDeleteCommunityLocation,
@@ -717,6 +722,19 @@ export const DetailDrawer = memo(function DetailDrawer({
             isPeekView ? 'hidden md:block' : 'block'
           } flex-1 overflow-y-auto overscroll-contain overflow-x-hidden atlas-scroll px-5 pb-6 pt-3 md:pt-5`}
         >
+          {onBackToCoLocated && coLocatedCount && coLocatedCount >= 2 && (
+            <div className="mb-3">
+              <button
+                type="button"
+                onClick={onBackToCoLocated}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-zinc-200 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>All {coLocatedCount} titles here</span>
+              </button>
+            </div>
+          )}
+
           {/* Top Poster + Title Header */}
           <div className="flex items-start gap-4">
             {titleDetails?.letterboxdUrl ? (

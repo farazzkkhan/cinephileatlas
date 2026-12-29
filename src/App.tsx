@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { X } from 'lucide-react';
 import { AddLocationModal } from './components/AddLocationModal';
+import { AtlasScoutDrawer } from './components/AtlasScoutDrawer';
 import { CelebrationToast, type CelebrationNotice } from './components/CelebrationToast';
+import { CoLocatedSheet } from './components/CoLocatedSheet';
 import { CollectionsDrawer } from './components/CollectionsDrawer';
 import { DetailDrawer, type MobileSheetState } from './components/DetailDrawer';
 import { FilterSheet } from './components/FilterSheet';
@@ -31,6 +33,12 @@ import {
   type DailyChallengeAttempt,
 } from './services/dailyChallengeService';
 import { fetchFriendshipsState, type FriendComparisonData } from './services/socialService';
+import {
+  ATLAS_SCOUT_AUTO_REOPEN_MS,
+  loadPersistedAtlasScoutState,
+  type PersistedAtlasScoutState,
+  type ScoutRoutePlan,
+} from './services/scoutChatService';
 import {
   loadGuestPassport,
   saveGuestPassport,
@@ -177,10 +185,34 @@ export function App() {
     []
   );
 
+  const initialScoutPersisted = useMemo<PersistedAtlasScoutState | null>(
+    () => loadPersistedAtlasScoutState(),
+    []
+  );
+  const shouldAutoReopenScout = Boolean(
+    initialScoutPersisted &&
+      initialScoutPersisted.drawerWasOpen &&
+      Date.now() - initialScoutPersisted.lastActiveAt <= ATLAS_SCOUT_AUTO_REOPEN_MS
+  );
+
   // Search, Map Theme & Selection
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState<FilmingLocation | null>(null);
+  const [coLocatedGroup, setCoLocatedGroup] = useState<FilmingLocation[] | null>(null);
+  const [returnToClusterGroup, setReturnToClusterGroup] = useState<FilmingLocation[] | null>(null);
   const [mobileSheetState, setMobileSheetState] = useState<MobileSheetState>('half');
+  const [isCallsheetOpen, setIsCallsheetOpen] = useState<boolean>(shouldAutoReopenScout);
+  const [scoutRoute, setScoutRoute] = useState<ScoutRoutePlan | null>(() =>
+    shouldAutoReopenScout ? (initialScoutPersisted?.activeRoute ?? null) : null
+  );
+  const [hasSavedScoutTrip, setHasSavedScoutTrip] = useState<boolean>(() =>
+    Boolean(
+      initialScoutPersisted &&
+        (initialScoutPersisted.activeRoute ||
+          initialScoutPersisted.messages.length > 1 ||
+          initialScoutPersisted.selectedLocationIds.length > 0)
+    )
+  );
   const [mapStyle, setMapStyle] = useState<MapStyleMode>('cinema-dark');
   const [flyToRequest, setFlyToRequest] = useState<{
     location: FilmingLocation;
@@ -586,15 +618,78 @@ export function App() {
     [locationMap, triggerCelebration, user]
   );
 
+  const clearSpotUrlIfPresent = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (
+      window.location.pathname.startsWith('/spot/') ||
+      new URLSearchParams(window.location.search).has('pin')
+    ) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
   const handleSelectLocation = useCallback(
     (location: FilmingLocation) => {
       markWelcomeSeen();
+      setCoLocatedGroup(null);
+      setReturnToClusterGroup(null);
       setSelectedLocation(location);
       setMobileSheetState('half');
       setFlyToRequest({ location, nonce: Date.now() });
     },
     [markWelcomeSeen]
   );
+
+  const handleSelectCoLocated = useCallback(
+    (locationsAtSpot: FilmingLocation[]) => {
+      const visible = locationsAtSpot.filter((loc) => !loc.isHidden);
+      if (visible.length === 0) return;
+      if (visible.length === 1) {
+        handleSelectLocation(visible[0]);
+        return;
+      }
+      markWelcomeSeen();
+      clearSpotUrlIfPresent();
+      setSelectedLocation(null);
+      setReturnToClusterGroup(null);
+      setCoLocatedGroup(visible);
+      setMobileSheetState('half');
+    },
+    [clearSpotUrlIfPresent, handleSelectLocation, markWelcomeSeen]
+  );
+
+  const handleSelectFromCoLocated = useCallback(
+    (location: FilmingLocation) => {
+      const groupToKeep = coLocatedGroup;
+      markWelcomeSeen();
+      const nextPath = `/spot/${encodeURIComponent(location.id)}`;
+      if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+        window.history.pushState({ spotId: location.id }, '', nextPath);
+      }
+      setProfileRouteUsername(null);
+      setIsPassportOpen(false);
+      setCoLocatedGroup(null);
+      setReturnToClusterGroup(groupToKeep);
+      setSelectedLocation(location);
+      setMobileSheetState('half');
+      setFlyToRequest({ location, nonce: Date.now() });
+    },
+    [coLocatedGroup, markWelcomeSeen]
+  );
+
+  const handleBackToCoLocated = useCallback(() => {
+    if (!returnToClusterGroup || returnToClusterGroup.length < 2) return;
+    setSelectedLocation(null);
+    clearSpotUrlIfPresent();
+    setCoLocatedGroup(returnToClusterGroup);
+    setReturnToClusterGroup(null);
+    setMobileSheetState('half');
+  }, [clearSpotUrlIfPresent, returnToClusterGroup]);
+
+  const handleCloseCoLocated = useCallback(() => {
+    setCoLocatedGroup(null);
+    setReturnToClusterGroup(null);
+  }, []);
 
   const handleOpenSpotFromCard = useCallback(
     (location: FilmingLocation) => {
@@ -639,6 +734,8 @@ export function App() {
         setActiveCollectionId(null);
 
         const primary = fetched[0];
+        setCoLocatedGroup(null);
+        setReturnToClusterGroup(null);
         setSelectedLocation(primary);
         setMobileSheetState('half');
         setSearchQuery(primary.movieTitle);
@@ -673,6 +770,8 @@ export function App() {
     setPassportFilter('all');
     setActiveCollectionId(collection.id);
     setSelectedLocation(null);
+    setCoLocatedGroup(null);
+    setReturnToClusterGroup(null);
     setPanToCoordsRequest({
       lat: collection.focusCenter.lat,
       lng: collection.focusCenter.lng,
@@ -681,30 +780,36 @@ export function App() {
     });
   }, []);
 
-  const clearSpotUrlIfPresent = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    if (
-      window.location.pathname.startsWith('/spot/') ||
-      new URLSearchParams(window.location.search).has('pin')
-    ) {
-      window.history.replaceState({}, '', '/');
-    }
-  }, []);
-
   const handleCloseDrawer = useCallback(() => {
     setSelectedLocation(null);
+    setReturnToClusterGroup(null);
     clearSpotUrlIfPresent();
   }, [clearSpotUrlIfPresent]);
 
   const handleResetGlobe = useCallback(() => {
     setSelectedLocation(null);
+    setCoLocatedGroup(null);
+    setReturnToClusterGroup(null);
     setActiveTour(null);
+    setScoutRoute(null);
     setActiveCollectionId(null);
     setSearchQuery('');
     setCompareFriend(null);
     clearSpotUrlIfPresent();
     setResetNonce((prev) => prev + 1);
   }, [clearSpotUrlIfPresent]);
+
+  const handleSelectSpotFromCallsheet = useCallback(
+    (locationId: string) => {
+      const target = locationMap.get(locationId);
+      if (!target) return;
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setIsCallsheetOpen(false);
+      }
+      handleOpenSpotFromCard(target);
+    },
+    [locationMap, handleOpenSpotFromCard]
+  );
 
   const handleOpenAddWithPrefill = useCallback(
     (prefill: AddLocationPrefill) => {
@@ -935,6 +1040,7 @@ export function App() {
         locations={filteredLocations}
         selectedLocation={selectedLocation}
         onSelectLocation={handleSelectLocation}
+        onSelectCoLocated={handleSelectCoLocated}
         onMapInteract={handleMapTouchCollapse}
         mapStyle={mapStyle}
         flyToRequest={flyToRequest}
@@ -950,6 +1056,7 @@ export function App() {
         compareFriendVisitedIds={compareFriend ? compareFriend.visitedIds : null}
         userLocation={userLocation}
         activeTour={activeTour}
+        scoutRoute={scoutRoute}
       />
 
       {/* Unified 4-Corner Non-Overlapping HUD */}
@@ -965,6 +1072,13 @@ export function App() {
         hasActiveCollection={Boolean(activeCollectionId)}
         onOpenFilters={() => setIsFiltersOpen(true)}
         onOpenCollections={() => setIsCollectionsOpen(true)}
+        onOpenCallsheet={() => {
+          markWelcomeSeen();
+          setIsCallsheetOpen(true);
+        }}
+        scoutRoute={scoutRoute}
+        hasSavedScoutTrip={hasSavedScoutTrip}
+        onClearScoutRoute={() => setScoutRoute(null)}
         user={user}
         profile={profile}
         displayXp={displayXp}
@@ -977,7 +1091,7 @@ export function App() {
         isDailyCompletedToday={Boolean(dailyAttempt)}
         activeTour={activeTour}
         selectedLocationId={selectedLocation?.id ?? null}
-        isDrawerOpen={Boolean(selectedLocation)}
+        isDrawerOpen={Boolean(selectedLocation) || Boolean(coLocatedGroup)}
         onExitTour={() => setActiveTour(null)}
         compareFriend={compareFriend}
         compareCounts={compareCounts}
@@ -1000,7 +1114,10 @@ export function App() {
         onOpenAddWithPrefill={handleOpenAddWithPrefill}
         onOpenPrivacy={handleOpenPrivacy}
         hideBottomRailOnMobile={
-          Boolean(selectedLocation) || isPickingOnMap || isNearMeOpen
+          Boolean(selectedLocation) ||
+          Boolean(coLocatedGroup) ||
+          isPickingOnMap ||
+          isNearMeOpen
         }
       />
 
@@ -1108,6 +1225,32 @@ export function App() {
       {/* Non-dismissible @username + Avatar Onboarding Modal */}
       <UsernameOnboardingModal onCompleted={handleOnboardingCompleted} />
 
+      {/* Co-Located Multi-Location Picker (Overlap / Stacked Pins) */}
+      <CoLocatedSheet
+        locations={coLocatedGroup}
+        mobileSheetState={mobileSheetState}
+        onMobileSheetStateChange={setMobileSheetState}
+        entries={passport.entries}
+        onSelectLocation={handleSelectFromCoLocated}
+        onClose={handleCloseCoLocated}
+      />
+
+      {/* Atlas Scout Travel Concierge Drawer */}
+      <AtlasScoutDrawer
+        isOpen={isCallsheetOpen}
+        onClose={() => setIsCallsheetOpen(false)}
+        allLocations={allLocations}
+        entries={passport.entries}
+        userLocation={userLocation}
+        onUpdateUserLocation={(coords) => setUserLocation(coords)}
+        onSelectSpotById={handleSelectSpotFromCallsheet}
+        activeRouteStopIds={
+          scoutRoute ? scoutRoute.orderedStops.map((s) => s.location_id) : null
+        }
+        onShowRouteOnMap={(plan) => setScoutRoute(plan)}
+        onHasSavedTripChange={setHasSavedScoutTrip}
+      />
+
       {/* Responsive Pin Detail Drawer */}
       <DetailDrawer
         location={selectedLocation}
@@ -1126,6 +1269,12 @@ export function App() {
         onStartTitleTour={(title, stop) => handleStartTitleTour(title, stop)}
         onClose={handleCloseDrawer}
         onSelectLocation={handleSelectLocation}
+        coLocatedCount={returnToClusterGroup?.length}
+        onBackToCoLocated={
+          returnToClusterGroup && returnToClusterGroup.length >= 2
+            ? handleBackToCoLocated
+            : undefined
+        }
         onOpenProfile={handleOpenProfile}
         onHideCommunityLocation={handleHideCommunityLocation}
         onDeleteCommunityLocation={handleDeleteCommunityLocation}

@@ -46,6 +46,8 @@ function vercelApiDevPlugin(): Plugin {
           modulePath = '/api/ai-match-screenshot.ts';
         } else if (reqUrl.startsWith('/api/ai-verify-recreation')) {
           modulePath = '/api/ai-verify-recreation.ts';
+        } else if (reqUrl.startsWith('/api/scout-chat')) {
+          modulePath = '/api/scout-chat.ts';
         }
 
         if (!modulePath) {
@@ -68,6 +70,22 @@ function vercelApiDevPlugin(): Plugin {
         }
         if (!process.env.AI_SERVICE_SECRET && localEnv.AI_SERVICE_SECRET) {
           process.env.AI_SERVICE_SECRET = localEnv.AI_SERVICE_SECRET;
+        }
+        for (const key of [
+          'LLM_PROVIDER',
+          'GROQ_API_KEY',
+          'GEMINI_API_KEY',
+          'ENABLE_TRANSITOUS',
+          'TRANSITOUS_CONTACT_EMAIL',
+          'SUPABASE_URL',
+          'SUPABASE_SERVICE_ROLE_KEY',
+          'VITE_SUPABASE_URL',
+          'VITE_SUPABASE_ANON_KEY',
+          'VITE_SUPABASE_PUBLISHABLE_KEY',
+        ]) {
+          if (!process.env[key] && localEnv[key]) {
+            process.env[key] = localEnv[key];
+          }
         }
 
         try {

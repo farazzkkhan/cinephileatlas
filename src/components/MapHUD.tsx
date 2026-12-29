@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type { UserProfile } from '../context/AuthContext';
+import type { ScoutRoutePlan } from '../services/scoutChatService';
 import type { FriendComparisonData } from '../services/socialService';
 import type {
   ActiveTour,
@@ -29,6 +30,7 @@ import type {
   FilmingLocation,
   MapStyleMode,
 } from '../types/location';
+import { AtlasScoutLogo } from './AtlasScoutLogo';
 import { CinemaAvatar } from './CinemaAvatar';
 import { CompareLegendBar } from './CompareLegendBar';
 import { SearchBox } from './SearchBox';
@@ -47,6 +49,10 @@ interface MapHUDProps {
   hasActiveCollection: boolean;
   onOpenFilters: () => void;
   onOpenCollections: () => void;
+  onOpenCallsheet: () => void;
+  scoutRoute: ScoutRoutePlan | null;
+  hasSavedScoutTrip?: boolean;
+  onClearScoutRoute: () => void;
 
   // Auth & Profile
   user: User | null;
@@ -98,6 +104,10 @@ export const MapHUD = memo(function MapHUD({
   hasActiveCollection,
   onOpenFilters,
   onOpenCollections,
+  onOpenCallsheet,
+  scoutRoute,
+  hasSavedScoutTrip = false,
+  onClearScoutRoute,
   user,
   profile,
   displayXp,
@@ -433,6 +443,29 @@ export const MapHUD = memo(function MapHUD({
                 youOnlyCount={compareCounts.youOnly}
                 onExitCompare={onExitCompare}
               />
+            ) : scoutRoute ? (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-950/90 backdrop-blur-xl border border-amber-400/40 shadow-2xl text-xs">
+                <AtlasScoutLogo size={16} />
+                <span className="font-bold text-white whitespace-nowrap">
+                  Atlas Scout · {scoutRoute.orderedStops.length} stops ·{' '}
+                  {scoutRoute.totalDistanceKm.toFixed(1)} km
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenCallsheet}
+                  className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold cursor-pointer"
+                >
+                  Open
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearScoutRoute}
+                  aria-label="Clear Scout Route from Map"
+                  className="p-1 rounded-lg hover:bg-white/10 text-zinc-300 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ) : (
               /* Collapsible Map Legend (Desktop only so mobile stays completely open) */
               <div className="hidden md:block bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
@@ -634,6 +667,42 @@ export const MapHUD = memo(function MapHUD({
             </span>
             <span className="hidden md:inline text-xs font-bold whitespace-nowrap text-zinc-100">
               Random
+            </span>
+          </button>
+
+          {/* Atlas Scout Robot Bot */}
+          <button
+            type="button"
+            onClick={onOpenCallsheet}
+            aria-label="Open Atlas Scout Bot"
+            className={
+              scoutRoute
+                ? 'group relative w-12 min-h-[44px] py-1.5 px-1 rounded-2xl md:w-auto md:h-10 md:py-0 md:px-3.5 md:rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 border border-amber-300 shadow-2xl flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 transition-all active:scale-95 cursor-pointer'
+                : `${railBtnClass} hover:border-amber-400/45`
+            }
+          >
+            <AtlasScoutLogo size={18} active={Boolean(scoutRoute)} />
+            {hasSavedScoutTrip && !scoutRoute && (
+              <span
+                title="Saved Atlas Scout trip"
+                className="w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-zinc-950 absolute -top-0.5 -right-0.5"
+              />
+            )}
+            <span
+              className={`md:hidden text-[8.5px] font-semibold leading-[1.05] text-center tracking-tight ${
+                scoutRoute ? 'text-zinc-950' : 'text-zinc-200'
+              }`}
+            >
+              Atlas
+              <br />
+              Scout
+            </span>
+            <span
+              className={`hidden md:inline text-xs font-bold whitespace-nowrap ${
+                scoutRoute ? 'text-zinc-950' : 'text-zinc-100'
+              }`}
+            >
+              Atlas Scout
             </span>
           </button>
 
