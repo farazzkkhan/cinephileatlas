@@ -121,3 +121,124 @@ export function buildGoogleMapsWalkingUrl(stops: FilmingLocation[]): string {
 
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
+
+const COUNTRY_TO_CONTINENT: Record<string, string> = {
+  'united states': 'North America',
+  usa: 'North America',
+  us: 'North America',
+  canada: 'North America',
+  mexico: 'North America',
+  'costa rica': 'North America',
+  panama: 'North America',
+  cuba: 'North America',
+  jamaica: 'North America',
+  bahamas: 'North America',
+  brazil: 'South America',
+  argentina: 'South America',
+  chile: 'South America',
+  peru: 'South America',
+  colombia: 'South America',
+  ecuador: 'South America',
+  bolivia: 'South America',
+  venezuela: 'South America',
+  'united kingdom': 'Europe',
+  uk: 'Europe',
+  england: 'Europe',
+  scotland: 'Europe',
+  wales: 'Europe',
+  'northern ireland': 'Europe',
+  ireland: 'Europe',
+  france: 'Europe',
+  germany: 'Europe',
+  italy: 'Europe',
+  spain: 'Europe',
+  portugal: 'Europe',
+  netherlands: 'Europe',
+  belgium: 'Europe',
+  switzerland: 'Europe',
+  austria: 'Europe',
+  croatia: 'Europe',
+  greece: 'Europe',
+  iceland: 'Europe',
+  norway: 'Europe',
+  sweden: 'Europe',
+  denmark: 'Europe',
+  finland: 'Europe',
+  poland: 'Europe',
+  czechia: 'Europe',
+  'czech republic': 'Europe',
+  hungary: 'Europe',
+  romania: 'Europe',
+  malta: 'Europe',
+  japan: 'Asia',
+  india: 'Asia',
+  china: 'Asia',
+  'south korea': 'Asia',
+  korea: 'Asia',
+  thailand: 'Asia',
+  vietnam: 'Asia',
+  indonesia: 'Asia',
+  malaysia: 'Asia',
+  singapore: 'Asia',
+  philippines: 'Asia',
+  taiwan: 'Asia',
+  'hong kong': 'Asia',
+  uae: 'Asia',
+  'united arab emirates': 'Asia',
+  jordan: 'Asia',
+  israel: 'Asia',
+  qatar: 'Asia',
+  'saudi arabia': 'Asia',
+  sri: 'Asia',
+  nepal: 'Asia',
+  egypt: 'Africa',
+  morocco: 'Africa',
+  tunisia: 'Africa',
+  'south africa': 'Africa',
+  kenya: 'Africa',
+  tanzania: 'Africa',
+  namibia: 'Africa',
+  nigeria: 'Africa',
+  australia: 'Oceania',
+  'new zealand': 'Oceania',
+  fiji: 'Oceania',
+  antarctica: 'Antarctica',
+};
+
+/**
+ * Derives a continent label cleanly from country name or (lat, lng) bounding regions.
+ */
+export function deriveContinent(
+  lat: number,
+  lng: number,
+  country?: string | null
+): string {
+  const normCountry = (country ?? '').trim().toLowerCase();
+  if (normCountry && COUNTRY_TO_CONTINENT[normCountry]) {
+    return COUNTRY_TO_CONTINENT[normCountry];
+  }
+  if (normCountry === 'turkey' || normCountry === 'turkiye' || normCountry === 'türkiye') {
+    return lng < 29.2 && lat >= 40 ? 'Europe' : 'Asia';
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return 'Global';
+  }
+  if (lat < -60) return 'Antarctica';
+  if (lng >= -170 && lng <= -30) {
+    return lat >= 12 ? 'North America' : 'South America';
+  }
+  if (lng > 110 && lat < -10) {
+    return 'Oceania';
+  }
+  if (lng >= -25 && lng <= 55 && lat >= 35 && lat <= 72) {
+    return 'Europe';
+  }
+  if (lng >= -20 && lng <= 52 && lat >= -36 && lat < 35) {
+    return 'Africa';
+  }
+  if (lng >= 26 && lat >= -11) {
+    return 'Asia';
+  }
+  return 'Global';
+}

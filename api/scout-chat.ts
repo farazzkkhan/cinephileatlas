@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AccessStatus, FilmingLocation, MediaType } from '../src/types/location';
+import { deriveContinent } from '../src/utils/geoUtils';
 import { getMediaPinStyle, normalizeMediaType } from '../src/utils/mediaPinStyle';
 import {
   buildLegGoogleMapsTransitUrl,
@@ -40,23 +41,27 @@ interface ChatMessageInput {
 
 interface CommunityRow {
   id: string;
-  movie_title?: string;
   title?: string;
-  release_year?: number;
+  movie_title?: string;
+  release_year?: number | null;
   media_type?: string;
-  genre?: string;
+  genre?: string | null;
   genres?: string[];
+  location_name?: string;
   real_spot?: string;
   real_location?: string;
-  real_city?: string;
-  real_country?: string;
-  continent?: string;
-  movie_setting?: string;
+  city?: string | null;
+  real_city?: string | null;
+  country?: string | null;
+  real_country?: string | null;
+  continent?: string | null;
   fictional_location?: string | null;
-  shot_differs_from_set?: boolean;
+  movie_setting?: string | null;
+  shot_differs_from_set?: boolean | null;
   lat: number;
   lng: number;
-  scene_note?: string;
+  scene_description?: string | null;
+  scene_note?: string | null;
   access_status?: string;
   visitor_tip?: string | null;
   proof_image_url?: string;
@@ -223,15 +228,26 @@ async function fetchCommunityLocationsServer(
       const id = rawId.startsWith('community-') ? rawId : `community-${rawId}`;
       const mediaType = normalizeMediaType(row.media_type);
       const style = getMediaPinStyle(mediaType);
-      const realSpot = row.real_spot || row.real_location || 'Community Spot';
+      const realSpot = row.location_name || row.real_spot || row.real_location || 'Community Spot';
+      const realCity = row.city || row.real_city || realSpot;
+      const realCountry = row.country || row.real_country || 'Community';
+      const fictionalSetting = row.fictional_location || row.movie_setting || '';
       const accessStatus: AccessStatus =
         row.access_status === 'ticketed' || row.access_status === 'private_exterior'
           ? row.access_status
           : 'public';
+      const shotDiffers =
+        typeof row.shot_differs_from_set === 'boolean'
+          ? row.shot_differs_from_set
+          : Boolean(
+              fictionalSetting &&
+                !realCity.toLowerCase().includes(fictionalSetting.toLowerCase()) &&
+                !fictionalSetting.toLowerCase().includes(realCity.toLowerCase())
+            );
       mapped.push({
         id,
         communityRowId: rawId.replace(/^community-/, ''),
-        movieTitle: row.movie_title || row.title || 'Untitled Spot',
+        movieTitle: row.title || row.movie_title || 'Untitled Spot',
         releaseYear: Number(row.release_year) || new Date().getFullYear(),
         mediaType,
         accessStatus,
@@ -243,16 +259,16 @@ async function fetchCommunityLocationsServer(
               ? [row.genre]
               : ['Drama'],
         realSpot,
-        realCity: row.real_city || realSpot,
-        realCountry: row.real_country || 'Community',
-        continent: row.continent || 'Community',
-        movieSetting: row.fictional_location || row.movie_setting || realSpot,
-        fictionalLocation: row.fictional_location || undefined,
-        shotDiffersFromSet: Boolean(row.shot_differs_from_set),
-        isStandIn: Boolean(row.shot_differs_from_set),
+        realCity,
+        realCountry,
+        continent: row.continent?.trim() || deriveContinent(lat, lng, realCountry),
+        movieSetting: fictionalSetting || realSpot,
+        fictionalLocation: fictionalSetting || undefined,
+        shotDiffersFromSet: shotDiffers,
+        isStandIn: shotDiffers,
         lat,
         lng,
-        sceneNote: row.scene_note || '',
+        sceneNote: row.scene_description || row.scene_note || '',
         posterAccent: style.fill,
         proofImageUrl: row.proof_image_url || row.scene_still_url || undefined,
         isCommunity: true,

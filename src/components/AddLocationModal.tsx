@@ -227,7 +227,7 @@ export const AddLocationModal = memo(function AddLocationModal({
     setValidationError(null);
 
     if (!movieTitle.trim()) {
-      setValidationError('Please enter the Movie, TV Show, or Anime Title.');
+      setValidationError('Please enter the Movie, TV Show, Anime, or Video Game Title.');
       return;
     }
 
@@ -512,7 +512,7 @@ export const AddLocationModal = memo(function AddLocationModal({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-6">
               <label className="block text-xs font-semibold text-zinc-200 mb-1">
-                Movie, TV Show, or Anime Title *
+                Movie, TV Show, Anime, or Game Title *
               </label>
               <input
                 type="text"
@@ -525,7 +525,7 @@ export const AddLocationModal = memo(function AddLocationModal({
 
             <div className="sm:col-span-4">
               <label className="block text-xs font-semibold text-zinc-200 mb-1">
-                Category (Movie, TV Show, or Anime) *
+                Category (Movie, TV, Anime, or Game) *
               </label>
               <select
                 value={mediaType}

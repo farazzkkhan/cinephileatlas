@@ -82,28 +82,65 @@ create policy "Users insert own daily attempts" on public.daily_challenge_attemp
 -- Global Community Filming Locations & Screenshot Storage
 create table if not exists public.community_locations (
   id uuid primary key default gen_random_uuid(),
-  movie_title text not null,
-  release_year integer not null,
-  media_type text not null default 'movie',
-  genre text not null default 'Action',
-  real_spot text not null,
-  real_city text not null default '',
-  real_country text not null default '',
-  continent text not null default 'Community',
-  movie_setting text not null default '',
+  title text not null,
+  media_type text not null default 'movie' check (media_type in ('movie', 'tv', 'anime', 'game')),
+  release_year integer,
+  genre text not null default 'Drama',
+  location_name text not null,
   fictional_location text,
   shot_differs_from_set boolean not null default false,
+  city text,
+  country text,
+  continent text default 'Global',
   lat double precision not null,
   lng double precision not null,
-  scene_note text not null default '',
-  access_status text not null default 'public',
+  scene_description text,
+  access_status text not null default 'public' check (access_status in ('public', 'ticketed', 'private_exterior')),
   visitor_tip text,
-  youtube_trailer_url text,
+  youtube_url text,
   proof_image_url text not null,
+  scene_verified boolean not null default false,
+  is_hidden boolean not null default false,
   submitted_by uuid not null references public.profiles(id) on delete cascade,
   submitted_by_username text,
   created_at timestamptz not null default now()
 );
+
+-- Safe idempotent migration for existing databases
+alter table public.community_locations add column if not exists genre text not null default 'Drama';
+alter table public.community_locations add column if not exists shot_differs_from_set boolean not null default false;
+alter table public.community_locations add column if not exists continent text default 'Global';
+alter table public.community_locations add column if not exists scene_verified boolean not null default false;
+alter table public.community_locations add column if not exists is_hidden boolean not null default false;
+
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.community_locations'::regclass
+      and contype = 'c'
+      and (
+        pg_get_constraintdef(oid) ilike '%media_type%'
+        or pg_get_constraintdef(oid) ilike '%category%'
+        or pg_get_constraintdef(oid) ilike '%access_status%'
+      )
+  loop
+    execute format('alter table public.community_locations drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.community_locations
+  add constraint community_locations_media_type_check
+  check (media_type in ('movie', 'tv', 'anime', 'game'));
+
+alter table public.community_locations
+  add constraint community_locations_access_status_check
+  check (access_status in ('public', 'ticketed', 'private_exterior'));
+
+notify pgrst, 'reload schema';
 
 alter table public.community_locations enable row level security;
 create policy "Community locations readable by all" on public.community_locations for select using (true);

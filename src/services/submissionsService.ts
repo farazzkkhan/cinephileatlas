@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
 import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
+import { deriveContinent } from '../utils/geoUtils';
 import { compressProofImageToDataUrl, dataUrlToBlob } from '../utils/imageCompression';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 
@@ -258,6 +259,8 @@ class SubmissionsService {
 
     const normalizedMedia = normalizeMediaType(input.mediaType);
     const pinStyle = getMediaPinStyle(normalizedMedia);
+    const lat = Number(input.lat.toFixed(5));
+    const lng = Number(input.lng.toFixed(5));
 
     const newLocation: FilmingLocation = {
       id,
@@ -271,13 +274,13 @@ class SubmissionsService {
       realSpot,
       realCity,
       realCountry,
-      continent: 'Community',
+      continent: deriveContinent(lat, lng, realCountry),
       movieSetting: input.movieSetting.trim(),
       fictionalLocation: normalizedMedia === 'game' ? input.movieSetting.trim() : undefined,
       shotDiffersFromSet: input.shotDiffersFromSet,
       isStandIn: input.shotDiffersFromSet,
-      lat: Number(input.lat.toFixed(5)),
-      lng: Number(input.lng.toFixed(5)),
+      lat,
+      lng,
       sceneNote: input.sceneNote.trim(),
       posterAccent: pinStyle.fill,
       sceneStillUrl,

@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import type { AccessStatus, FilmingLocation, MediaType } from '../types/location';
+import { deriveContinent } from '../utils/geoUtils';
 import { compressProofImage } from '../utils/imageCompression';
 import { getMediaPinStyle, normalizeMediaType } from '../utils/mediaPinStyle';
 
@@ -7,25 +8,30 @@ const STORAGE_BUCKET = 'location-proofs';
 
 export interface CommunityLocationRow {
   id: string;
-  movie_title?: string;
   title?: string;
-  release_year?: number;
+  movie_title?: string;
+  release_year?: number | null;
   media_type?: string;
-  genre?: string;
+  genre?: string | null;
   genres?: string[];
+  location_name?: string;
   real_spot?: string;
   real_location?: string;
-  real_city?: string;
-  real_country?: string;
-  continent?: string;
-  movie_setting?: string;
+  city?: string | null;
+  real_city?: string | null;
+  country?: string | null;
+  real_country?: string | null;
+  continent?: string | null;
   fictional_location?: string | null;
-  shot_differs_from_set?: boolean;
+  movie_setting?: string | null;
+  shot_differs_from_set?: boolean | null;
   lat: number;
   lng: number;
-  scene_note?: string;
+  scene_description?: string | null;
+  scene_note?: string | null;
   access_status?: string;
   visitor_tip?: string | null;
+  youtube_url?: string | null;
   youtube_trailer_url?: string | null;
   proof_image_url?: string;
   scene_still_url?: string;
@@ -107,8 +113,13 @@ export function mapCommunityRowToLocation(row: CommunityLocationRow): FilmingLoc
   const mediaType = normalizeMediaType(row.media_type);
   const style = getMediaPinStyle(mediaType);
   const proofUrl = row.proof_image_url || row.scene_still_url || '';
-  const realSpot = row.real_spot || row.real_location || 'Community Spot';
-  const movieSetting = row.fictional_location || row.movie_setting || realSpot;
+  const realSpot = row.location_name || row.real_spot || row.real_location || 'Community Spot';
+  const realCity = row.city || row.real_city || realSpot;
+  const realCountry = row.country || row.real_country || 'Community';
+  const lat = Number(row.lat);
+  const lng = Number(row.lng);
+  const fictionalSetting = row.fictional_location || row.movie_setting || '';
+  const movieSetting = fictionalSetting || realSpot;
   const genres =
     Array.isArray(row.genres) && row.genres.length > 0
       ? row.genres
@@ -121,27 +132,37 @@ export function mapCommunityRowToLocation(row: CommunityLocationRow): FilmingLoc
       ? row.access_status
       : 'public';
 
+  const derivedShotDiffers =
+    typeof row.shot_differs_from_set === 'boolean'
+      ? row.shot_differs_from_set
+      : Boolean(
+          fictionalSetting &&
+            !realSpot.toLowerCase().includes(fictionalSetting.toLowerCase()) &&
+            !realCity.toLowerCase().includes(fictionalSetting.toLowerCase()) &&
+            !fictionalSetting.toLowerCase().includes(realCity.toLowerCase())
+        );
+
   return {
     id,
     communityRowId: rawId.replace(/^community-/, ''),
-    movieTitle: row.movie_title || row.title || 'Untitled Spot',
+    movieTitle: row.title || row.movie_title || 'Untitled Spot',
     releaseYear: Number(row.release_year) || new Date().getFullYear(),
     mediaType,
     accessStatus,
     visitorTip: row.visitor_tip || undefined,
-    youtubeTrailerUrl: row.youtube_trailer_url || undefined,
+    youtubeTrailerUrl: row.youtube_url || row.youtube_trailer_url || undefined,
     genres,
     realSpot,
-    realCity: row.real_city || realSpot,
-    realCountry: row.real_country || 'Community',
-    continent: row.continent || 'Community',
+    realCity,
+    realCountry,
+    continent: row.continent?.trim() || deriveContinent(lat, lng, realCountry),
     movieSetting,
-    fictionalLocation: row.fictional_location || undefined,
-    shotDiffersFromSet: Boolean(row.shot_differs_from_set),
-    isStandIn: Boolean(row.shot_differs_from_set),
-    lat: Number(row.lat),
-    lng: Number(row.lng),
-    sceneNote: row.scene_note || '',
+    fictionalLocation: fictionalSetting || undefined,
+    shotDiffersFromSet: derivedShotDiffers,
+    isStandIn: derivedShotDiffers,
+    lat,
+    lng,
+    sceneNote: row.scene_description || row.scene_note || '',
     posterAccent: style.fill,
     sceneStillUrl: proofUrl || undefined,
     proofImageUrl: proofUrl || undefined,
@@ -248,25 +269,27 @@ export async function createCommunityLocation(
   const { realSpot, realCity, realCountry } = parseLocationParts(payload.realLocationName);
   const normalizedMedia = normalizeMediaType(payload.mediaType);
   const trimmedSetting = payload.movieSetting.trim();
+  const lat = Number(payload.lat.toFixed(5));
+  const lng = Number(payload.lng.toFixed(5));
+  const continent = deriveContinent(lat, lng, realCountry);
 
   const insertRecord = {
-    movie_title: payload.movieTitle.trim(),
-    release_year: payload.releaseYear,
+    title: payload.movieTitle.trim(),
     media_type: normalizedMedia,
+    release_year: payload.releaseYear,
     genre: payload.genre,
-    real_spot: realSpot,
-    real_city: realCity,
-    real_country: realCountry,
-    continent: 'Community',
-    movie_setting: trimmedSetting,
-    fictional_location: normalizedMedia === 'game' ? trimmedSetting : null,
+    location_name: realSpot,
+    city: realCity,
+    country: realCountry,
+    continent,
+    fictional_location: trimmedSetting || null,
     shot_differs_from_set: payload.shotDiffersFromSet,
-    lat: Number(payload.lat.toFixed(5)),
-    lng: Number(payload.lng.toFixed(5)),
-    scene_note: payload.sceneNote.trim(),
+    lat,
+    lng,
+    scene_description: payload.sceneNote.trim(),
     access_status: payload.accessStatus,
     visitor_tip: payload.visitorTip.trim() || null,
-    youtube_trailer_url: payload.youtubeTrailerUrl?.trim() || null,
+    youtube_url: payload.youtubeTrailerUrl?.trim() || null,
     proof_image_url: proofImageUrl,
     scene_verified: Boolean(payload.sceneVerified),
     submitted_by: payload.userId,
