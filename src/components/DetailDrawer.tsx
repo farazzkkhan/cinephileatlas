@@ -40,7 +40,14 @@ import {
   submitLocationReport,
   type ReportReason,
 } from '../services/moderationService';
-import { normalizeImageUrl } from '../services/posterService';
+import {
+  normalizeImageUrl,
+} from '../services/posterService';
+import {
+  fetchPinVerification,
+  type LocationRelationType,
+  type PinVerificationRecord,
+} from '../services/pinVerificationService';
 import {
   fetchTitleDetails,
   type TitleDetails,
@@ -109,6 +116,19 @@ function LetterboxdDots() {
   );
 }
 
+function formatLocationRelation(relation: LocationRelationType): string {
+  switch (relation) {
+    case 'shot_on_location':
+      return 'Shot on Location';
+    case 'real_life_inspiration':
+      return 'Real-Life Inspiration';
+    case 'set_here_filmed_elsewhere':
+      return 'Set Here / Filmed Elsewhere';
+    default:
+      return 'Cross-Checked';
+  }
+}
+
 export const DetailDrawer = memo(function DetailDrawer({
   location,
   mobileSheetState,
@@ -172,6 +192,8 @@ export const DetailDrawer = memo(function DetailDrawer({
   });
   const [titleDetails, setTitleDetails] = useState<TitleDetails | null>(null);
   const [locationStats, setLocationStats] = useState<LocationStats | null>(null);
+  const [pinVerification, setPinVerification] = useState<PinVerificationRecord | null>(null);
+  const [showAiCrossCheckInfo, setShowAiCrossCheckInfo] = useState(false);
 
   // AI Recreation Verification state
   const [verifyProofFile, setVerifyProofFile] = useState<File | null>(null);
@@ -235,6 +257,12 @@ export const DetailDrawer = memo(function DetailDrawer({
     setLocationStats(null);
     fetchLocationStats(location.id).then((stats) => {
       if (active) setLocationStats(stats);
+    });
+
+    setPinVerification(null);
+    setShowAiCrossCheckInfo(false);
+    fetchPinVerification(location.id).then((rec) => {
+      if (active) setPinVerification(rec);
     });
 
     setTitleDetails(null);
@@ -931,7 +959,56 @@ export const DetailDrawer = memo(function DetailDrawer({
                     Shot ≠ Set
                   </span>
                 )}
+
+                {pinVerification?.status === 'verified' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAiCrossCheckInfo((p) => !p)}
+                    title={pinVerification.reasoning}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3 h-3 text-sky-400" />
+                    <span>AI Cross-Checked</span>
+                  </button>
+                )}
               </div>
+
+              {pinVerification?.status === 'verified' && showAiCrossCheckInfo && (
+                <div className="mt-2.5 p-2.5 rounded-xl bg-sky-950/45 border border-sky-400/30 text-[11px] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-sky-200 font-semibold">
+                    <span>{formatLocationRelation(pinVerification.location_relation)}</span>
+                    <span className="font-mono text-[10px] text-sky-300/90">
+                      {Math.round((pinVerification.confidence ?? 0) * 100)}% conf.
+                    </span>
+                  </div>
+                  <p className="text-zinc-300 leading-relaxed">{pinVerification.reasoning}</p>
+                  {pinVerification.evidence_urls.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {pinVerification.evidence_urls.slice(0, 3).map((url, idx) => {
+                        const label = url.includes('wikidata')
+                          ? 'Wikidata'
+                          : url.includes('themoviedb')
+                            ? 'TMDB'
+                            : url.includes('wikipedia')
+                              ? 'Wikipedia'
+                              : `Source ${idx + 1}`;
+                        return (
+                          <a
+                            key={url}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/15 text-sky-200 text-[10px] font-semibold"
+                          >
+                            <span>{label}</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

@@ -195,3 +195,47 @@ create policy "Admins update location reports" on public.location_reports
   for update using (
     exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
   );
+
+-- Autonomous Pin Verification Agent Audit Table
+create table if not exists public.pin_verifications (
+  location_id text primary key,
+  source_type text not null default 'seed' check (source_type in ('community', 'seed')),
+  status text not null check (status in ('verified', 'needs_review', 'flagged', 'unverifiable')),
+  location_relation text not null default 'unknown' check (
+    location_relation in ('shot_on_location', 'real_life_inspiration', 'set_here_filmed_elsewhere', 'unknown')
+  ),
+  confidence numeric(4,3) not null default 0.0,
+  reasoning text not null default '',
+  suggested_fixes jsonb not null default '{}'::jsonb,
+  checks_json jsonb not null default '{}'::jsonb,
+  evidence_urls text[] not null default '{}',
+  reviewed_by_admin boolean not null default false,
+  last_checked_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_pin_verifications_queue
+  on public.pin_verifications (status, reviewed_by_admin, last_checked_at desc);
+
+alter table public.pin_verifications enable row level security;
+
+create policy "Pin verifications readable by all" on public.pin_verifications
+  for select using (true);
+
+create policy "Admins insert pin verifications" on public.pin_verifications
+  for insert with check (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+create policy "Admins update pin verifications" on public.pin_verifications
+  for update using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+create policy "Admins delete pin verifications" on public.pin_verifications
+  for delete using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+notify pgrst, 'reload schema';

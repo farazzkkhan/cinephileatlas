@@ -15,6 +15,7 @@ import {
   Search,
   Share2,
   ShieldAlert,
+  ShieldCheck,
   UserPlus,
   Users,
   X,
@@ -28,6 +29,13 @@ import {
   resolveLocationReport,
   type LocationReportRow,
 } from '../services/moderationService';
+import {
+  adminEditAndVerifyPin,
+  adminHideVerificationPin,
+  adminMarkPinVerified,
+  fetchVerificationQueue,
+  type PinVerificationRecord,
+} from '../services/pinVerificationService';
 import {
   fetchFriendComparisonData,
   fetchFriendshipsState,
@@ -64,6 +72,7 @@ interface PassportDrawerProps {
   onCompareFriend: (data: FriendComparisonData) => void;
   onOpenProfile: (username: string) => void;
   onCommunityPinHidden?: (locationId: string) => void;
+  onCommunityPinUpdated?: (location: FilmingLocation) => void;
   onFriendRequestsCountChange: (count: number) => void;
   onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
@@ -85,6 +94,7 @@ export const PassportDrawer = memo(function PassportDrawer({
   onCompareFriend,
   onOpenProfile,
   onCommunityPinHidden,
+  onCommunityPinUpdated,
   onFriendRequestsCountChange,
   onOpenPrivacy,
 }: PassportDrawerProps) {
@@ -116,11 +126,25 @@ export const PassportDrawer = memo(function PassportDrawer({
   );
   const [isLoadingFriendCard, setIsLoadingFriendCard] = useState(false);
 
-  // Admin Moderation Queue state
+  // Admin Moderation & AI Verification Queue state
   const [openReports, setOpenReports] = useState<LocationReportRow[]>([]);
   const [isLoadingReports, setIsLoadingReports] = useState(false);
   const [modQueueExpanded, setModQueueExpanded] = useState(true);
   const [processingReportId, setProcessingReportId] = useState<string | null>(null);
+  const [verificationQueue, setVerificationQueue] = useState<PinVerificationRecord[]>([]);
+  const [isLoadingVerifications, setIsLoadingVerifications] = useState(false);
+  const [verQueueExpanded, setVerQueueExpanded] = useState(true);
+  const [processingVerId, setProcessingVerId] = useState<string | null>(null);
+  const [editingVerId, setEditingVerId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    title: string;
+    realSpot: string;
+    realCity: string;
+    realCountry: string;
+    lat: string;
+    lng: string;
+  }>({ title: '', realSpot: '', realCity: '', realCountry: '', lat: '', lng: '' });
+  const [verError, setVerError] = useState<string | null>(null);
   const [extraCommunityLocations, setExtraCommunityLocations] = useState<FilmingLocation[]>([]);
 
   const loadFriends = useCallback(async () => {
@@ -152,6 +176,16 @@ export const PassportDrawer = memo(function PassportDrawer({
       .finally(() => {
         if (active) setIsLoadingReports(false);
       });
+
+    setIsLoadingVerifications(true);
+    fetchVerificationQueue()
+      .then((rows) => {
+        if (active) setVerificationQueue(rows);
+      })
+      .finally(() => {
+        if (active) setIsLoadingVerifications(false);
+      });
+
     return () => {
       active = false;
     };
@@ -590,6 +624,300 @@ export const PassportDrawer = memo(function PassportDrawer({
                               <span>Hide Pin</span>
                             </button>
                           )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* AI Verification Queue (Visible ONLY when profile?.is_admin === true) */}
+        {profile?.is_admin === true && (
+          <div className="px-5 py-2.5 bg-sky-500/10 border-b border-sky-400/25 space-y-2">
+            <button
+              type="button"
+              onClick={() => setVerQueueExpanded((p) => !p)}
+              className="w-full flex items-center justify-between text-xs font-bold text-sky-300 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Verification Queue</span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 text-amber-200 font-mono text-[10px]">
+                  Needs Review: {verificationQueue.length}
+                </span>
+              </span>
+              <span className="text-[11px] font-mono text-sky-200/80">
+                {verQueueExpanded ? 'Hide' : 'Show'}
+              </span>
+            </button>
+
+            {verQueueExpanded && (
+              <div className="max-h-64 overflow-y-auto atlas-scroll space-y-2 pr-0.5">
+                {verError && (
+                  <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px]">
+                    {verError}
+                  </div>
+                )}
+
+                {isLoadingVerifications ? (
+                  <div className="py-3 text-center text-xs text-zinc-400">
+                    Loading AI verification queue…
+                  </div>
+                ) : verificationQueue.length === 0 ? (
+                  <div className="py-2 text-xs text-zinc-400">
+                    All audited pins are clean — zero pins need review.
+                  </div>
+                ) : (
+                  verificationQueue.map((item) => {
+                    const matchedLoc =
+                      locationMap.get(item.location_id) ??
+                      locationMap.get(`community-${item.location_id}`);
+                    const busy = processingVerId === item.location_id;
+                    const isEditing = editingVerId === item.location_id;
+                    const isCommunity =
+                      item.source_type === 'community' ||
+                      item.location_id.startsWith('community-');
+
+                    return (
+                      <div
+                        key={item.location_id}
+                        className="p-2.5 rounded-xl bg-zinc-950/85 border border-white/15 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">
+                              {matchedLoc?.movieTitle ?? item.location_id}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 truncate">
+                              {matchedLoc
+                                ? `${matchedLoc.realSpot}, ${matchedLoc.realCity}, ${matchedLoc.realCountry}`
+                                : item.source_type}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                item.status === 'flagged'
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-400/35'
+                                  : 'bg-amber-500/20 text-amber-300 border border-amber-400/35'
+                              }`}
+                            >
+                              {item.status === 'flagged' ? 'Flagged' : 'Needs Review'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 font-mono text-[10px]">
+                              {Math.round((item.confidence ?? 0) * 100)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-zinc-300 leading-relaxed">
+                          {item.reasoning}
+                        </p>
+
+                        {item.evidence_urls.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {item.evidence_urls.slice(0, 3).map((url, idx) => (
+                              <a
+                                key={url}
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/15 text-sky-300 text-[10px] font-semibold"
+                              >
+                                <span>
+                                  {url.includes('wikidata')
+                                    ? 'Wikidata'
+                                    : url.includes('themoviedb')
+                                      ? 'TMDB'
+                                      : url.includes('wikipedia')
+                                        ? 'Wikipedia'
+                                        : `Evidence ${idx + 1}`}
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+
+                        {isEditing && (
+                          <div className="p-2 rounded-lg bg-zinc-900 border border-white/15 space-y-1.5">
+                            <input
+                              type="text"
+                              value={editDraft.title}
+                              onChange={(e) =>
+                                setEditDraft((d) => ({ ...d, title: e.target.value }))
+                              }
+                              placeholder="Title"
+                              className="w-full px-2 py-1 rounded bg-zinc-950 border border-white/15 text-xs text-white"
+                            />
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <input
+                                type="text"
+                                value={editDraft.realCity}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({ ...d, realCity: e.target.value }))
+                                }
+                                placeholder="City"
+                                className="w-full px-2 py-1 rounded bg-zinc-950 border border-white/15 text-xs text-white"
+                              />
+                              <input
+                                type="text"
+                                value={editDraft.realCountry}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({ ...d, realCountry: e.target.value }))
+                                }
+                                placeholder="Country"
+                                className="w-full px-2 py-1 rounded bg-zinc-950 border border-white/15 text-xs text-white"
+                              />
+                            </div>
+                            {!isCommunity && (
+                              <div className="text-[10px] text-amber-300">
+                                Seed pin: saving marks verified in Supabase (update static JSON via PR for permanent text changes).
+                              </div>
+                            )}
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingVerId(null)}
+                                className="px-2 py-1 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setProcessingVerId(item.location_id);
+                                  setVerError(null);
+                                  try {
+                                    const updated = await adminEditAndVerifyPin({
+                                      locationId: item.location_id,
+                                      sourceType: item.source_type,
+                                      title: editDraft.title,
+                                      realSpot: editDraft.realSpot,
+                                      realCity: editDraft.realCity,
+                                      realCountry: editDraft.realCountry,
+                                      lat: editDraft.lat ? Number(editDraft.lat) : undefined,
+                                      lng: editDraft.lng ? Number(editDraft.lng) : undefined,
+                                    });
+                                    if (updated) onCommunityPinUpdated?.(updated);
+                                    setVerificationQueue((prev) =>
+                                      prev.filter((q) => q.location_id !== item.location_id)
+                                    );
+                                    setEditingVerId(null);
+                                  } catch (err) {
+                                    setVerError(
+                                      err instanceof Error ? err.message : 'Save failed.'
+                                    );
+                                  } finally {
+                                    setProcessingVerId(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Save &amp; Verify
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {matchedLoc && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                onSelectLocation(matchedLoc);
+                                onClose();
+                              }}
+                              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Compass className="w-3 h-3 text-blue-400" />
+                              <span>Inspect</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setProcessingVerId(item.location_id);
+                              setVerError(null);
+                              try {
+                                await adminMarkPinVerified(item.location_id);
+                                setVerificationQueue((prev) =>
+                                  prev.filter((q) => q.location_id !== item.location_id)
+                                );
+                              } catch (err) {
+                                setVerError(
+                                  err instanceof Error ? err.message : 'Action failed.'
+                                );
+                              } finally {
+                                setProcessingVerId(null);
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>Mark Verified</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              const fixes = item.suggested_fixes ?? {};
+                              setEditDraft({
+                                title: String(fixes.title ?? matchedLoc?.movieTitle ?? ''),
+                                realSpot: String(fixes.realSpot ?? matchedLoc?.realSpot ?? ''),
+                                realCity: String(fixes.realCity ?? matchedLoc?.realCity ?? ''),
+                                realCountry: String(
+                                  fixes.realCountry ?? matchedLoc?.realCountry ?? ''
+                                ),
+                                lat: matchedLoc ? String(matchedLoc.lat) : '',
+                                lng: matchedLoc ? String(matchedLoc.lng) : '',
+                              });
+                              setEditingVerId(isEditing ? null : item.location_id);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setProcessingVerId(item.location_id);
+                              setVerError(null);
+                              try {
+                                await adminHideVerificationPin(
+                                  item.location_id,
+                                  item.source_type
+                                );
+                                if (isCommunity) {
+                                  onCommunityPinHidden?.(item.location_id);
+                                }
+                                setVerificationQueue((prev) =>
+                                  prev.filter((q) => q.location_id !== item.location_id)
+                                );
+                              } catch (err) {
+                                setVerError(
+                                  err instanceof Error ? err.message : 'Hide failed.'
+                                );
+                              } finally {
+                                setProcessingVerId(null);
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <EyeOff className="w-3 h-3" />
+                            <span>Hide</span>
+                          </button>
                         </div>
                       </div>
                     );
