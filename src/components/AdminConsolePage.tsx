@@ -1105,7 +1105,10 @@ export function AdminConsolePage({
                               <span>
                                 Confidence:{' '}
                                 <strong className="text-white">
-                                  {Math.round(row.verification.confidence)}%
+                                  {row.verification.confidence <= 1
+                                    ? Math.round(row.verification.confidence * 100)
+                                    : Math.round(row.verification.confidence)}
+                                  %
                                 </strong>
                               </span>
                               <span>

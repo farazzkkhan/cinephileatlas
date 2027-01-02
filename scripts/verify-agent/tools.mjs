@@ -51,33 +51,409 @@ export function normalizeText(value) {
     .trim();
 }
 
-const COUNTRY_EQUIVALENTS = {
-  'united states': ['united states', 'united states of america', 'usa', 'us'],
-  'united kingdom': ['united kingdom', 'uk', 'great britain', 'england', 'scotland', 'wales', 'northern ireland'],
-  czechia: ['czechia', 'czech republic'],
-  'south korea': ['south korea', 'republic of korea', 'korea'],
-  netherlands: ['netherlands', 'the netherlands', 'holland'],
-  turkey: ['turkey', 'turkiye', 'türkiye'],
+const COUNTRY_TO_ISO = {
+  'united states': 'us',
+  'united states of america': 'us',
+  usa: 'us',
+  us: 'us',
+  'united kingdom': 'gb',
+  uk: 'gb',
+  'great britain': 'gb',
+  england: 'gb',
+  scotland: 'gb',
+  wales: 'gb',
+  'northern ireland': 'gb',
+  gb: 'gb',
+  taiwan: 'tw',
+  'republic of china': 'tw',
+  tw: 'tw',
+  japan: 'jp',
+  jp: 'jp',
+  croatia: 'hr',
+  hrvatska: 'hr',
+  hr: 'hr',
+  india: 'in',
+  bharat: 'in',
+  in: 'in',
+  france: 'fr',
+  fr: 'fr',
+  italy: 'it',
+  italia: 'it',
+  it: 'it',
+  germany: 'de',
+  deutschland: 'de',
+  de: 'de',
+  spain: 'es',
+  espana: 'es',
+  es: 'es',
+  canada: 'ca',
+  ca: 'ca',
+  australia: 'au',
+  au: 'au',
+  'new zealand': 'nz',
+  aotearoa: 'nz',
+  nz: 'nz',
+  'south korea': 'kr',
+  'republic of korea': 'kr',
+  korea: 'kr',
+  kr: 'kr',
+  china: 'cn',
+  'peoples republic of china': 'cn',
+  cn: 'cn',
+  'hong kong': 'hk',
+  hk: 'hk',
+  czechia: 'cz',
+  'czech republic': 'cz',
+  cz: 'cz',
+  netherlands: 'nl',
+  'the netherlands': 'nl',
+  holland: 'nl',
+  nl: 'nl',
+  turkey: 'tr',
+  turkiye: 'tr',
+  tr: 'tr',
+  mexico: 'mx',
+  mx: 'mx',
+  brazil: 'br',
+  brasil: 'br',
+  br: 'br',
+  ireland: 'ie',
+  'republic of ireland': 'ie',
+  ie: 'ie',
+  iceland: 'is',
+  is: 'is',
+  norway: 'no',
+  norge: 'no',
+  no: 'no',
+  sweden: 'se',
+  sverige: 'se',
+  se: 'se',
+  denmark: 'dk',
+  danmark: 'dk',
+  dk: 'dk',
+  finland: 'fi',
+  suomi: 'fi',
+  fi: 'fi',
+  austria: 'at',
+  osterreich: 'at',
+  at: 'at',
+  switzerland: 'ch',
+  schweiz: 'ch',
+  suisse: 'ch',
+  ch: 'ch',
+  belgium: 'be',
+  belgique: 'be',
+  belgie: 'be',
+  be: 'be',
+  portugal: 'pt',
+  pt: 'pt',
+  greece: 'gr',
+  hellas: 'gr',
+  gr: 'gr',
+  poland: 'pl',
+  polska: 'pl',
+  pl: 'pl',
+  hungary: 'hu',
+  magyarorszag: 'hu',
+  hu: 'hu',
+  romania: 'ro',
+  ro: 'ro',
+  russia: 'ru',
+  'russian federation': 'ru',
+  ru: 'ru',
+  thailand: 'th',
+  th: 'th',
+  vietnam: 'vn',
+  'viet nam': 'vn',
+  vn: 'vn',
+  indonesia: 'id',
+  id: 'id',
+  philippines: 'ph',
+  ph: 'ph',
+  singapore: 'sg',
+  sg: 'sg',
+  malaysia: 'my',
+  my: 'my',
+  'south africa': 'za',
+  za: 'za',
+  morocco: 'ma',
+  ma: 'ma',
+  egypt: 'eg',
+  eg: 'eg',
+  jordan: 'jo',
+  jo: 'jo',
+  'united arab emirates': 'ae',
+  uae: 'ae',
+  ae: 'ae',
+  argentina: 'ar',
+  ar: 'ar',
+  colombia: 'co',
+  co: 'co',
+  peru: 'pe',
+  pe: 'pe',
+  chile: 'cl',
+  cl: 'cl',
+  ukraine: 'ua',
+  ua: 'ua',
 };
 
-function countriesMatch(claimed, resolved) {
-  const a = normalizeText(claimed);
-  const b = normalizeText(resolved);
-  if (!a || !b) return false;
-  if (a === b || a.includes(b) || b.includes(a)) return true;
-  for (const group of Object.values(COUNTRY_EQUIVALENTS)) {
-    const normGroup = group.map(normalizeText);
-    if (normGroup.includes(a) && normGroup.includes(b)) return true;
+const CITY_METRO_ALIASES = {
+  atlanta: [
+    'atlanta',
+    'stockbridge',
+    'henry county',
+    'fulton county',
+    'dekalb county',
+    'cobb county',
+    'clayton county',
+    'fayette county',
+    'decatur',
+    'marietta',
+    'conyers',
+    'covington',
+    'senoia',
+    'fayetteville',
+    'peachtree city',
+    'stone mountain',
+  ],
+  'new taipei': [
+    'new taipei',
+    'new taipei city',
+    'ruifang',
+    'jiufen',
+    'shifen',
+    'pingxi',
+    'tamsui',
+    'banqiao',
+  ],
+  tokyo: [
+    'tokyo',
+    'shinjuku',
+    'shibuya',
+    'chiyoda',
+    'minato',
+    'taito',
+    'toshima',
+    'sumida',
+    'koto',
+    'meguro',
+    'setagaya',
+    'nakano',
+    'yotsuya',
+    'akihabara',
+  ],
+  kamakura: [
+    'kamakura',
+    'kanagawa',
+    'shonan',
+    'kamakurakokomae',
+    'enoshima',
+    'fujisawa',
+  ],
+  'los angeles': [
+    'los angeles',
+    'los angeles county',
+    'hollywood',
+    'west hollywood',
+    'beverly hills',
+    'burbank',
+    'glendale',
+    'pasadena',
+    'santa monica',
+    'culver city',
+    'malibu',
+    'universal city',
+    'studio city',
+    'venice',
+  ],
+  'new york': [
+    'new york',
+    'new york city',
+    'nyc',
+    'manhattan',
+    'brooklyn',
+    'queens',
+    'bronx',
+    'staten island',
+    'new york county',
+    'kings county',
+    'bronx county',
+    'queens county',
+    'richmond county',
+    'yonkers',
+  ],
+  london: [
+    'london',
+    'greater london',
+    'city of london',
+    'westminster',
+    'city of westminster',
+    'camden',
+    'greenwich',
+    'lambeth',
+    'southwark',
+    'hackney',
+    'islington',
+    'kensington',
+    'chelsea',
+    'hammersmith',
+    'tower hamlets',
+    'richmond',
+    'croydon',
+  ],
+  paris: [
+    'paris',
+    'ile de france',
+    'montmartre',
+    'saint denis',
+    'boulogne billancourt',
+    'neuilly sur seine',
+    'vincennes',
+    'versailles',
+  ],
+  vancouver: [
+    'vancouver',
+    'metro vancouver',
+    'burnaby',
+    'richmond',
+    'surrey',
+    'north vancouver',
+    'west vancouver',
+    'new westminster',
+    'coquitlam',
+  ],
+  toronto: [
+    'toronto',
+    'mississauga',
+    'etobicoke',
+    'scarborough',
+    'north york',
+    'brampton',
+    'markham',
+  ],
+  miami: [
+    'miami',
+    'miami beach',
+    'south beach',
+    'coral gables',
+    'miami dade',
+    'hialeah',
+    'key biscayne',
+    'wynwood',
+  ],
+  'miami beach': [
+    'miami beach',
+    'south beach',
+    'miami',
+    'miami dade',
+  ],
+  dubrovnik: [
+    'dubrovnik',
+    'dubrovnik neretva',
+    'grad dubrovnik',
+  ],
+  albuquerque: [
+    'albuquerque',
+    'bernalillo',
+    'rio rancho',
+  ],
+  chicago: [
+    'chicago',
+    'cook county',
+    'evanston',
+    'oak park',
+  ],
+  'san francisco': [
+    'san francisco',
+    'oakland',
+    'berkeley',
+    'sausalito',
+    'marin county',
+    'san mateo',
+  ],
+  rome: [
+    'rome',
+    'roma',
+    'citta metropolitana di roma',
+  ],
+  seoul: [
+    'seoul',
+    'gangnam',
+    'mapo',
+    'jongno',
+    'itaewon',
+    'yongsan',
+    'yeouido',
+  ],
+  mumbai: [
+    'mumbai',
+    'bombay',
+    'bandra',
+    'juhu',
+    'goregaon',
+    'thane',
+    'navi mumbai',
+  ],
+};
+
+export function getCityAliases(cityName) {
+  const norm = normalizeText(cityName);
+  if (!norm) return [];
+  const aliasSet = new Set([norm]);
+  for (const [hub, aliases] of Object.entries(CITY_METRO_ALIASES)) {
+    const normHub = normalizeText(hub);
+    const normAliases = aliases.map(normalizeText);
+    if (norm === normHub || normAliases.includes(norm)) {
+      aliasSet.add(normHub);
+      for (const a of normAliases) aliasSet.add(a);
+    }
   }
-  return false;
+  return [...aliasSet];
+}
+
+function resolveCountryIso(rawCountry) {
+  const rawLower = String(rawCountry ?? '').trim().toLowerCase();
+  if (!rawLower) return null;
+  if (rawLower === '台灣' || rawLower === '臺灣') return 'tw';
+  if (rawLower === '日本') return 'jp';
+
+  const norm = normalizeText(rawLower);
+  if (!norm) return null;
+  if (COUNTRY_TO_ISO[norm]) return COUNTRY_TO_ISO[norm];
+  return null;
+}
+
+function countriesMatch(claimed, resolvedCountry, resolvedCountryCode, resolvedFormatted) {
+  const claimedIso = resolveCountryIso(claimed);
+  const resolvedIso =
+    (resolvedCountryCode ? String(resolvedCountryCode).trim().toLowerCase() : null) ||
+    resolveCountryIso(resolvedCountry);
+
+  if (claimedIso && resolvedIso) {
+    if (claimedIso === resolvedIso) return true;
+    const normFull = normalizeText(`${resolvedCountry ?? ''} ${resolvedFormatted ?? ''}`);
+    if (claimedIso === 'hk' && resolvedIso === 'cn' && normFull.includes('hong kong')) {
+      return true;
+    }
+    if (claimedIso === 'tw' && resolvedIso === 'cn' && normFull.includes('taiwan')) {
+      return true;
+    }
+    return false;
+  }
+
+  const a = normalizeText(claimed);
+  const b = normalizeText(resolvedCountry);
+  if (!a || !b) return false;
+  return a === b || a.includes(b) || b.includes(a);
 }
 
 function evaluateCoordMatch(base, pin) {
-  if (base.isOceanOrUnresolved || !base.resolvedCountry) {
+  if (base.isOceanOrUnresolved || (!base.resolvedCountry && !base.resolvedCountryCode)) {
     return {
       ...base,
       countryMatchesClaimed: false,
       cityMatchesClaimed: false,
+      cityMatchType: 'none',
       conflictReason:
         base.conflictReason ||
         'Coordinates did not resolve to any land country (possible ocean drop).',
@@ -90,26 +466,49 @@ function evaluateCoordMatch(base, pin) {
 
   const countryMatches = genericCountry
     ? true
-    : countriesMatch(pin.realCountry, base.resolvedCountry);
+    : countriesMatch(
+        pin.realCountry,
+        base.resolvedCountry,
+        base.resolvedCountryCode,
+        base.resolvedFormatted
+      );
 
+  const normResolvedCity = normalizeText(base.resolvedCity);
   const normResolvedFull = normalizeText(
-    `${base.resolvedCity ?? ''} ${base.resolvedState ?? ''} ${base.resolvedFormatted ?? ''}`
+    `${base.resolvedName ?? ''} ${base.resolvedCity ?? ''} ${base.resolvedDistrict ?? ''} ${base.resolvedCounty ?? ''} ${base.resolvedState ?? ''} ${base.resolvedFormatted ?? ''}`
   );
   const normClaimedCity = normalizeText(pin.realCity);
-  const cityMatches =
-    !normClaimedCity ||
+
+  let cityMatches = false;
+  let cityMatchType = 'none';
+
+  if (!normClaimedCity) {
+    cityMatches = true;
+    cityMatchType = 'exact';
+  } else if (
     normResolvedFull.includes(normClaimedCity) ||
-    (base.resolvedCity ? normClaimedCity.includes(normalizeText(base.resolvedCity)) : false);
+    (normResolvedCity && normClaimedCity.includes(normResolvedCity))
+  ) {
+    cityMatches = true;
+    cityMatchType = 'exact';
+  } else {
+    const cityAliases = getCityAliases(pin.realCity);
+    if (cityAliases.some((alias) => alias && normResolvedFull.includes(alias))) {
+      cityMatches = true;
+      cityMatchType = 'metro';
+    }
+  }
 
   let conflictReason = null;
   if (!countryMatches) {
-    conflictReason = `Coordinates resolve to ${base.resolvedCountry} (${base.resolvedCity ?? 'unknown city'}), conflicting with claimed country "${pin.realCountry}".`;
+    conflictReason = `Coordinates resolve to ${base.resolvedCountry ?? base.resolvedCountryCode} (${base.resolvedCity ?? 'unknown city'}), conflicting with claimed country "${pin.realCountry}".`;
   }
 
   return {
     ...base,
     countryMatchesClaimed: countryMatches,
     cityMatchesClaimed: cityMatches,
+    cityMatchType,
     conflictReason,
   };
 }
@@ -173,11 +572,15 @@ export async function checkCoordinates(pin, config, options = {}) {
     try {
       const url = `https://api.geoapify.com/v1/geocode/reverse?lat=${encodeURIComponent(
         pin.lat
-      )}&lon=${encodeURIComponent(pin.lng)}&format=json&apiKey=${encodeURIComponent(
+      )}&lon=${encodeURIComponent(pin.lng)}&lang=en&format=json&apiKey=${encodeURIComponent(
         config.geoapifyApiKey
       )}`;
       const res = await fetch(url, {
-        headers: { 'User-Agent': config.userAgent, Accept: 'application/json' },
+        headers: {
+          'User-Agent': config.userAgent,
+          Accept: 'application/json',
+          'Accept-Language': 'en',
+        },
         signal: AbortSignal.timeout(10_000),
       });
 
@@ -194,7 +597,10 @@ export async function checkCoordinates(pin, config, options = {}) {
               resolvedCountry: null,
               resolvedCountryCode: null,
               resolvedState: null,
+              resolvedCounty: null,
+              resolvedDistrict: null,
               resolvedCity: null,
+              resolvedName: null,
               resolvedFormatted: null,
               countryMatchesClaimed: false,
               cityMatchesClaimed: false,
@@ -215,13 +621,16 @@ export async function checkCoordinates(pin, config, options = {}) {
             provider: 'geoapify',
             validGeometry: true,
             isNullIsland: false,
-            isOceanOrUnresolved: !resolvedCountry,
+            isOceanOrUnresolved: !resolvedCountry && !first.country_code,
             resolvedCountry,
             resolvedCountryCode: first.country_code
-              ? String(first.country_code).toUpperCase()
+              ? String(first.country_code).toLowerCase()
               : null,
             resolvedState: first.state ? String(first.state) : null,
+            resolvedCounty: first.county ? String(first.county) : null,
+            resolvedDistrict: first.district || first.suburb ? String(first.district || first.suburb) : null,
             resolvedCity,
+            resolvedName: first.name ? String(first.name) : null,
             resolvedFormatted: first.formatted ? String(first.formatted) : null,
             countryMatchesClaimed: null,
             cityMatchesClaimed: null,
@@ -248,18 +657,19 @@ export async function checkCoordinates(pin, config, options = {}) {
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
         pin.lat
-      )}&lon=${encodeURIComponent(pin.lng)}&zoom=14&addressdetails=1`;
+      )}&lon=${encodeURIComponent(pin.lng)}&zoom=14&addressdetails=1&accept-language=en`;
       const res = await fetch(url, {
         headers: {
           'User-Agent': config.userAgent,
           Accept: 'application/json',
+          'Accept-Language': 'en',
         },
         signal: AbortSignal.timeout(12_000),
       });
 
       if (res.ok) {
         const data = await res.json();
-        if (data?.error || !data?.address?.country) {
+        if (data?.error || (!data?.address?.country && !data?.address?.country_code)) {
           const oceanResult = evaluateCoordMatch(
             {
               provider: 'nominatim',
@@ -269,7 +679,10 @@ export async function checkCoordinates(pin, config, options = {}) {
               resolvedCountry: null,
               resolvedCountryCode: null,
               resolvedState: null,
+              resolvedCounty: null,
+              resolvedDistrict: null,
               resolvedCity: null,
+              resolvedName: data?.name ?? null,
               resolvedFormatted: data?.display_name ?? null,
               countryMatchesClaimed: false,
               cityMatchesClaimed: false,
@@ -288,6 +701,7 @@ export async function checkCoordinates(pin, config, options = {}) {
           addr.town ||
           addr.village ||
           addr.municipality ||
+          addr.city_district ||
           addr.county ||
           addr.state ||
           null;
@@ -299,9 +713,12 @@ export async function checkCoordinates(pin, config, options = {}) {
             isNullIsland: false,
             isOceanOrUnresolved: false,
             resolvedCountry,
-            resolvedCountryCode: addr.country_code ? addr.country_code.toUpperCase() : null,
+            resolvedCountryCode: addr.country_code ? String(addr.country_code).toLowerCase() : null,
             resolvedState: addr.state ?? null,
+            resolvedCounty: addr.county ?? null,
+            resolvedDistrict: addr.city_district || addr.suburb || addr.quarter || null,
             resolvedCity,
+            resolvedName: data.name ?? null,
             resolvedFormatted: data.display_name ?? null,
             countryMatchesClaimed: null,
             cityMatchesClaimed: null,

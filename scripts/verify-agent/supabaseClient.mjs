@@ -150,18 +150,26 @@ export function selectVerificationQueue(communityPins, seedPins, existingMap, op
   }
 
   if (options.locationId) {
-    const exact =
-      allById.get(options.locationId) ??
-      allById.get(`community-${options.locationId.replace(/^community-/, '')}`);
-    if (!exact) return [];
-    const prev = existingMap.get(exact.locationId);
-    if (prev?.reviewed_by_admin && !options.force) {
-      console.log(
-        `Skipping ${exact.locationId} because reviewed_by_admin=true (pass --force to override).`
-      );
-      return [];
+    const requestedIds = options.locationId
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const selected = [];
+    for (const reqId of requestedIds) {
+      const exact =
+        allById.get(reqId) ??
+        allById.get(`community-${reqId.replace(/^community-/, '')}`);
+      if (!exact) continue;
+      const prev = existingMap.get(exact.locationId);
+      if (prev?.reviewed_by_admin && !options.force) {
+        console.log(
+          `Skipping ${exact.locationId} because reviewed_by_admin=true (pass --force to override).`
+        );
+        continue;
+      }
+      selected.push(exact);
     }
-    return [exact];
+    return selected;
   }
 
   const filterAndSort = (pool) => {

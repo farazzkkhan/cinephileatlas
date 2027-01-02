@@ -129,11 +129,25 @@ async function main() {
     `[verify-agent] Starting (batchSize=${options.batchSize}, dryRun=${options.dryRun}, force=${options.force}, llm=${config.llmProvider}, geoapify=${Boolean(config.geoapifyApiKey)}, tmdb=${Boolean(config.tmdbApiKey)})`
   );
 
+  const supabaseReady = isSupabaseAgentReady(config);
+
+  if (!options.dryRun && !supabaseReady) {
+    const missing = [];
+    if (!config.supabaseUrl) missing.push('SUPABASE_URL');
+    if (!config.supabaseServiceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    console.error(
+      `[verify-agent] ERROR: Missing required environment variable(s) for non-dry-run mode: ${missing.join(
+        ', '
+      )}. Set them or pass --dry-run to audit local seed pins without writing to Supabase.`
+    );
+    process.exit(1);
+  }
+
   const seedPins = await loadSeedPins();
   let communityPins = [];
   let existingMap = new Map();
 
-  if (isSupabaseAgentReady(config)) {
+  if (supabaseReady) {
     [communityPins, existingMap] = await Promise.all([
       fetchCommunityPins(config),
       fetchExistingVerifications(config),
@@ -143,7 +157,7 @@ async function main() {
     );
   } else {
     console.log(
-      `[verify-agent] Supabase credentials not set — running against ${seedPins.length} local seed pins${options.dryRun ? '' : ' (dry-run forced)'}.`
+      `[verify-agent] Supabase credentials not set — running dry-run against ${seedPins.length} local seed pins.`
     );
   }
 
@@ -169,9 +183,10 @@ async function main() {
     unverifiable: 0,
     errors: 0,
   };
+  let upsertFailures = 0;
 
   const runId =
-    !options.dryRun && isSupabaseAgentReady(config)
+    !options.dryRun && supabaseReady
       ? await createAgentRun(config, {
           triggerSource: process.env.GITHUB_ACTIONS ? 'github_actions' : 'manual_cli',
           llmProvider: config.llmProvider,
@@ -221,19 +236,28 @@ async function main() {
           `[${i + 1}/${queue.length}] ${pin.locationId} | "${pin.title}" (${pin.realCity}, ${pin.realCountry}) -> ${evaluation.status.toUpperCase()} (${evaluation.location_relation}, conf=${evaluation.confidence.toFixed(2)}, coord=${coordCheck.provider}) :: ${evaluation.reasoning}`
         );
 
-        if (!options.dryRun && isSupabaseAgentReady(config)) {
-          await upsertVerificationResult(config, {
-            location_id: pin.locationId,
-            source_type: pin.sourceType,
-            status: evaluation.status,
-            location_relation: evaluation.location_relation,
-            confidence: evaluation.confidence,
-            reasoning: evaluation.reasoning,
-            suggested_fixes: evaluation.suggested_fixes,
-            checks_json: checksJson,
-            evidence_urls: metaCheck.evidenceUrls,
-            ...(options.force ? { reviewed_by_admin: false } : {}),
-          });
+        if (!options.dryRun && supabaseReady) {
+          try {
+            await upsertVerificationResult(config, {
+              location_id: pin.locationId,
+              source_type: pin.sourceType,
+              status: evaluation.status,
+              location_relation: evaluation.location_relation,
+              confidence: evaluation.confidence,
+              reasoning: evaluation.reasoning,
+              suggested_fixes: evaluation.suggested_fixes,
+              checks_json: checksJson,
+              evidence_urls: metaCheck.evidenceUrls,
+              ...(options.force ? { reviewed_by_admin: false } : {}),
+            });
+          } catch (upsertErr) {
+            upsertFailures += 1;
+            summaryCounts.errors += 1;
+            console.error(
+              `[${i + 1}/${queue.length}] Supabase pin_verifications upsert failed for ${pin.locationId}:`,
+              upsertErr instanceof Error ? upsertErr.message : upsertErr
+            );
+          }
         }
       } catch (pinErr) {
         summaryCounts.errors += 1;
@@ -246,9 +270,16 @@ async function main() {
 
     await finishAgentRun(config, runId, {
       ...summaryCounts,
-      status: 'completed',
-      notes: `Batch completed (${summaryCounts.processed} processed, ${summaryCounts.errors} errors)`,
+      status: upsertFailures > 0 ? 'failed' : 'completed',
+      notes: `Batch completed (${summaryCounts.processed} processed, ${summaryCounts.errors} errors, ${upsertFailures} upsert failures)`,
     });
+
+    if (!options.dryRun && upsertFailures > 0) {
+      console.error(
+        `[verify-agent] ERROR: ${upsertFailures} pin_verifications upsert(s) failed during non-dry-run execution.`
+      );
+      process.exitCode = 1;
+    }
   } catch (fatalErr) {
     await finishAgentRun(config, runId, {
       ...summaryCounts,
