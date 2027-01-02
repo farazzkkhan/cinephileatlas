@@ -1199,7 +1199,6 @@ export function App() {
         onCompareFriend={(data) => setCompareFriend(data)}
         onOpenProfile={handleOpenProfile}
         onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
-        onCommunityPinUpdated={(updated) => addCommunityLocation(updated)}
         onFriendRequestsCountChange={setPendingFriendRequestsCount}
         onOpenPrivacy={handleOpenPrivacy}
       />

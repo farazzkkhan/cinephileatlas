@@ -200,7 +200,7 @@ create policy "Admins update location reports" on public.location_reports
 create table if not exists public.pin_verifications (
   location_id text primary key,
   source_type text not null default 'seed' check (source_type in ('community', 'seed')),
-  status text not null check (status in ('verified', 'needs_review', 'flagged', 'unverifiable')),
+  status text not null check (status in ('pending', 'verified', 'needs_review', 'flagged', 'unverifiable')),
   location_relation text not null default 'unknown' check (
     location_relation in ('shot_on_location', 'real_life_inspiration', 'set_here_filmed_elsewhere', 'unknown')
   ),
@@ -210,10 +210,32 @@ create table if not exists public.pin_verifications (
   checks_json jsonb not null default '{}'::jsonb,
   evidence_urls text[] not null default '{}',
   reviewed_by_admin boolean not null default false,
+  admin_note text,
   last_checked_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.pin_verifications add column if not exists admin_note text;
+
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.pin_verifications'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.pin_verifications drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.pin_verifications
+  add constraint pin_verifications_status_check
+  check (status in ('pending', 'verified', 'needs_review', 'flagged', 'unverifiable'));
 
 create index if not exists idx_pin_verifications_queue
   on public.pin_verifications (status, reviewed_by_admin, last_checked_at desc);
@@ -235,6 +257,34 @@ create policy "Admins update pin verifications" on public.pin_verifications
 
 create policy "Admins delete pin verifications" on public.pin_verifications
   for delete using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
+  );
+
+-- Optional Pin Verification Agent Run Heartbeat Log
+create table if not exists public.agent_runs (
+  id uuid primary key default gen_random_uuid(),
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  trigger_source text not null default 'manual',
+  llm_provider text,
+  batch_size integer not null default 15,
+  processed_count integer not null default 0,
+  verified_count integer not null default 0,
+  needs_review_count integer not null default 0,
+  flagged_count integer not null default 0,
+  unverifiable_count integer not null default 0,
+  error_count integer not null default 0,
+  status text not null default 'running' check (status in ('running', 'completed', 'failed')),
+  notes text
+);
+
+create index if not exists idx_agent_runs_started_at
+  on public.agent_runs (started_at desc);
+
+alter table public.agent_runs enable row level security;
+
+create policy "Admins read agent runs" on public.agent_runs
+  for select using (
     exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin = true)
   );
 

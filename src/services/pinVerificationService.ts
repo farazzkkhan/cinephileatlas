@@ -1,8 +1,13 @@
 import { supabase } from '../lib/supabase';
 import type { FilmingLocation } from '../types/location';
-import { hideCommunityLocation, mapCommunityRowToLocation, type CommunityLocationRow } from './communityLocationsService';
+import {
+  hideCommunityLocation,
+  mapCommunityRowToLocation,
+  type CommunityLocationRow,
+} from './communityLocationsService';
 
 export type PinVerificationStatus =
+  | 'pending'
   | 'verified'
   | 'needs_review'
   | 'flagged'
@@ -22,10 +27,53 @@ export interface PinVerificationRecord {
   confidence: number;
   reasoning: string;
   suggested_fixes: Record<string, unknown>;
-  checks_json: Record<string, unknown>;
+  checks_json?: Record<string, unknown>;
   evidence_urls: string[];
   reviewed_by_admin: boolean;
+  admin_note?: string | null;
   last_checked_at: string;
+}
+
+export interface AgentRunRecord {
+  id: string;
+  started_at: string;
+  finished_at: string | null;
+  trigger_source: string;
+  llm_provider: string | null;
+  batch_size: number;
+  processed_count: number;
+  verified_count: number;
+  needs_review_count: number;
+  flagged_count: number;
+  unverifiable_count: number;
+  error_count: number;
+  status: 'running' | 'completed' | 'failed';
+  notes: string | null;
+}
+
+export interface MonitorPinRow {
+  locationId: string;
+  sourceTable: 'community' | 'seed';
+  location: FilmingLocation;
+  verification: PinVerificationRecord | null;
+  effectiveStatus: PinVerificationStatus | 'remaining';
+}
+
+export interface VerificationMonitorSummary {
+  total: number;
+  checked: number;
+  verified: number;
+  needsReview: number;
+  flagged: number;
+  unverifiable: number;
+  remaining: number;
+  communityTotal: number;
+  communityChecked: number;
+  seedTotal: number;
+  seedChecked: number;
+  lastCheckedAt: string | null;
+  isStale48h: boolean;
+  rows: MonitorPinRow[];
 }
 
 const verificationCache = new Map<string, PinVerificationRecord | null>();
@@ -45,7 +93,9 @@ export async function fetchPinVerification(
 
   const { data, error } = await supabase
     .from('pin_verifications')
-    .select('*')
+    .select(
+      'location_id, source_type, status, location_relation, confidence, reasoning, suggested_fixes, evidence_urls, reviewed_by_admin, admin_note, last_checked_at'
+    )
     .in('location_id', candidateIds)
     .limit(1)
     .maybeSingle();
@@ -59,47 +109,217 @@ export async function fetchPinVerification(
   return record;
 }
 
-export async function fetchVerificationQueue(): Promise<PinVerificationRecord[]> {
+/**
+ * Paginated fetch over public.pin_verifications (>1,000 rows safe — never hits PostgREST 1,000 cap).
+ */
+export async function fetchAllPinVerifications(): Promise<PinVerificationRecord[]> {
   if (!supabase) return [];
 
-  const { data, error } = await supabase
-    .from('pin_verifications')
-    .select('*')
-    .in('status', ['flagged', 'needs_review'])
-    .eq('reviewed_by_admin', false)
-    .order('last_checked_at', { ascending: false })
-    .limit(60);
+  const allRows: PinVerificationRecord[] = [];
+  const pageSize = 1000;
+  let offset = 0;
 
-  if (error || !data) {
-    return [];
+  while (true) {
+    const { data, error } = await supabase
+      .from('pin_verifications')
+      .select(
+        'location_id, source_type, status, location_relation, confidence, reasoning, suggested_fixes, evidence_urls, reviewed_by_admin, admin_note, last_checked_at'
+      )
+      .order('last_checked_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(`Could not load pin_verifications: ${error.message}`);
+    }
+
+    const batch = (data ?? []) as PinVerificationRecord[];
+    for (const row of batch) {
+      allRows.push({
+        ...row,
+        evidence_urls: Array.isArray(row.evidence_urls) ? row.evidence_urls : [],
+        suggested_fixes: row.suggested_fixes ?? {},
+      });
+    }
+
+    if (batch.length < pageSize) break;
+    offset += pageSize;
   }
 
-  return (data as PinVerificationRecord[]).map((row) => ({
-    ...row,
-    evidence_urls: Array.isArray(row.evidence_urls) ? row.evidence_urls : [],
-    suggested_fixes: row.suggested_fixes ?? {},
-    checks_json: row.checks_json ?? {},
-  }));
+  return allRows;
 }
 
-export async function adminMarkPinVerified(locationId: string): Promise<void> {
+export async function fetchRecentAgentRuns(): Promise<{
+  available: boolean;
+  runs: AgentRunRecord[];
+}> {
+  if (!supabase) return { available: false, runs: [] };
+
+  const { data, error } = await supabase
+    .from('agent_runs')
+    .select('*')
+    .order('started_at', { ascending: false })
+    .limit(10);
+
+  if (error) {
+    return { available: false, runs: [] };
+  }
+
+  return {
+    available: true,
+    runs: (data ?? []) as AgentRunRecord[],
+  };
+}
+
+export function normalizeMasterLocationId(loc: FilmingLocation): string {
+  const isCommunity = Boolean(loc.isCommunity || loc.isCommunityPin || loc.id.startsWith('community-'));
+  if (!isCommunity) return loc.id;
+  return loc.id.startsWith('community-') ? loc.id : `community-${loc.id}`;
+}
+
+export function buildVerificationMonitorSummary(
+  allLocations: FilmingLocation[],
+  verifications: PinVerificationRecord[]
+): VerificationMonitorSummary {
+  const verMap = new Map<string, PinVerificationRecord>();
+  let lastCheckedAt: string | null = null;
+  let maxCheckedMs = 0;
+
+  for (const v of verifications) {
+    verMap.set(v.location_id, v);
+    if (!v.location_id.startsWith('community-') && v.source_type === 'community') {
+      verMap.set(`community-${v.location_id}`, v);
+    }
+    if (v.status !== 'pending' && v.last_checked_at) {
+      const ms = Date.parse(v.last_checked_at);
+      if (Number.isFinite(ms) && ms > maxCheckedMs) {
+        maxCheckedMs = ms;
+        lastCheckedAt = v.last_checked_at;
+      }
+    }
+  }
+
+  // Deduplicate live non-hidden locations cleanly by normalized master ID
+  const masterMap = new Map<string, { loc: FilmingLocation; sourceTable: 'community' | 'seed' }>();
+  for (const loc of allLocations) {
+    if (loc.isHidden) continue;
+    const isCommunity = Boolean(
+      loc.isCommunity || loc.isCommunityPin || loc.id.startsWith('community-')
+    );
+    const key = normalizeMasterLocationId(loc);
+    const existing = masterMap.get(key);
+    // Community entry takes precedence if any collision occurs
+    if (!existing || (isCommunity && existing.sourceTable !== 'community')) {
+      masterMap.set(key, {
+        loc: { ...loc, id: key },
+        sourceTable: isCommunity ? 'community' : 'seed',
+      });
+    }
+  }
+
+  let checked = 0;
+  let verified = 0;
+  let needsReview = 0;
+  let flagged = 0;
+  let unverifiable = 0;
+  let remaining = 0;
+  let communityTotal = 0;
+  let communityChecked = 0;
+  let seedTotal = 0;
+  let seedChecked = 0;
+
+  const rows: MonitorPinRow[] = [];
+
+  for (const [locationId, { loc, sourceTable }] of masterMap.entries()) {
+    const bareId = locationId.replace(/^community-/, '');
+    const verification = verMap.get(locationId) ?? verMap.get(bareId) ?? null;
+
+    if (sourceTable === 'community') communityTotal += 1;
+    else seedTotal += 1;
+
+    const effectiveStatus: MonitorPinRow['effectiveStatus'] =
+      !verification || verification.status === 'pending'
+        ? 'remaining'
+        : verification.status;
+
+    if (effectiveStatus === 'remaining') {
+      remaining += 1;
+    } else {
+      checked += 1;
+      if (sourceTable === 'community') communityChecked += 1;
+      else seedChecked += 1;
+
+      if (effectiveStatus === 'verified') verified += 1;
+      else if (effectiveStatus === 'needs_review') needsReview += 1;
+      else if (effectiveStatus === 'flagged') flagged += 1;
+      else if (effectiveStatus === 'unverifiable') unverifiable += 1;
+    }
+
+    rows.push({
+      locationId,
+      sourceTable,
+      location: loc,
+      verification,
+      effectiveStatus,
+    });
+  }
+
+  const total = masterMap.size;
+  const isStale48h = Boolean(
+    lastCheckedAt && Date.now() - Date.parse(lastCheckedAt) > 48 * 60 * 60 * 1000
+  );
+
+  return {
+    total,
+    checked,
+    verified,
+    needsReview,
+    flagged,
+    unverifiable,
+    remaining,
+    communityTotal,
+    communityChecked,
+    seedTotal,
+    seedChecked,
+    lastCheckedAt,
+    isStale48h,
+    rows,
+  };
+}
+
+export async function adminMarkPinVerified(
+  locationId: string,
+  sourceType: 'community' | 'seed',
+  adminNote?: string
+): Promise<PinVerificationRecord> {
   if (!supabase) throw new Error('Supabase is not configured.');
 
   const nowIso = new Date().toISOString();
-  const { error } = await supabase
-    .from('pin_verifications')
-    .update({
-      status: 'verified',
-      reviewed_by_admin: true,
-      updated_at: nowIso,
-    })
-    .eq('location_id', locationId);
+  const noteTrimmed = adminNote?.trim() || null;
 
-  if (error) {
-    throw new Error(error.message);
+  const { data, error } = await supabase
+    .from('pin_verifications')
+    .upsert(
+      {
+        location_id: locationId,
+        source_type: sourceType,
+        status: 'verified',
+        reviewed_by_admin: true,
+        ...(noteTrimmed ? { admin_note: noteTrimmed } : {}),
+        last_checked_at: nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: 'location_id' }
+    )
+    .select()
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not mark pin verified.');
   }
+
   verificationCache.delete(locationId);
-  verificationCache.delete(`community-${locationId.replace(/^community-/, '')}`);
+  verificationCache.delete(locationId.replace(/^community-/, ''));
+  return data as PinVerificationRecord;
 }
 
 export async function adminHideVerificationPin(
@@ -115,16 +335,53 @@ export async function adminHideVerificationPin(
   const nowIso = new Date().toISOString();
   const { error } = await supabase
     .from('pin_verifications')
-    .update({
-      reviewed_by_admin: true,
-      updated_at: nowIso,
-    })
-    .eq('location_id', locationId);
+    .upsert(
+      {
+        location_id: locationId,
+        source_type: sourceType,
+        status: 'flagged',
+        reviewed_by_admin: true,
+        last_checked_at: nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: 'location_id' }
+    );
 
   if (error) {
     throw new Error(error.message);
   }
   verificationCache.delete(locationId);
+}
+
+export async function adminRequeuePin(
+  locationId: string,
+  sourceType: 'community' | 'seed'
+): Promise<PinVerificationRecord> {
+  if (!supabase) throw new Error('Supabase is not configured.');
+
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('pin_verifications')
+    .upsert(
+      {
+        location_id: locationId,
+        source_type: sourceType,
+        status: 'pending',
+        reviewed_by_admin: false,
+        updated_at: nowIso,
+      },
+      { onConflict: 'location_id' }
+    )
+    .select()
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not re-queue pin.');
+  }
+
+  verificationCache.delete(locationId);
+  verificationCache.delete(locationId.replace(/^community-/, ''));
+  return data as PinVerificationRecord;
 }
 
 export async function adminEditAndVerifyPin(params: {
@@ -137,7 +394,7 @@ export async function adminEditAndVerifyPin(params: {
   lat?: number;
   lng?: number;
   adminNote?: string;
-}): Promise<FilmingLocation | null> {
+}): Promise<{ updatedLocation: FilmingLocation | null; verification: PinVerificationRecord }> {
   if (!supabase) throw new Error('Supabase is not configured.');
 
   let updatedLocation: FilmingLocation | null = null;
@@ -177,23 +434,30 @@ export async function adminEditAndVerifyPin(params: {
 
   const nowIso = new Date().toISOString();
   const verificationPatch: Record<string, unknown> = {
+    location_id: params.locationId,
+    source_type: params.sourceType,
     status: 'verified',
     reviewed_by_admin: true,
+    last_checked_at: nowIso,
     updated_at: nowIso,
   };
   if (params.adminNote?.trim()) {
-    verificationPatch.reasoning = params.adminNote.trim();
+    verificationPatch.admin_note = params.adminNote.trim();
   }
 
-  const { error: verErr } = await supabase
+  const { data: verData, error: verErr } = await supabase
     .from('pin_verifications')
-    .update(verificationPatch)
-    .eq('location_id', params.locationId);
+    .upsert(verificationPatch, { onConflict: 'location_id' })
+    .select()
+    .single();
 
-  if (verErr) {
-    throw new Error(verErr.message);
+  if (verErr || !verData) {
+    throw new Error(verErr?.message || 'Failed to save verification state.');
   }
 
   verificationCache.delete(params.locationId);
-  return updatedLocation;
+  return {
+    updatedLocation,
+    verification: verData as PinVerificationRecord,
+  };
 }

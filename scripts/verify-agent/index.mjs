@@ -1,8 +1,10 @@
 import { loadAgentConfig, parseCliArgs } from './config.mjs';
 import { evaluateWithLlm } from './evaluator.mjs';
 import {
+  createAgentRun,
   fetchCommunityPins,
   fetchExistingVerifications,
+  finishAgentRun,
   isSupabaseAgentReady,
   loadSeedPins,
   selectVerificationQueue,
@@ -160,65 +162,100 @@ async function main() {
   }
 
   const summaryCounts = {
+    processed: 0,
     verified: 0,
     needs_review: 0,
     flagged: 0,
     unverifiable: 0,
+    errors: 0,
   };
 
-  for (let i = 0; i < queue.length; i += 1) {
-    const pin = queue[i];
-    const prev = existingMap.get(pin.locationId);
-    const cachedCoord = prev?.checks_json?.coordinates ?? null;
+  const runId =
+    !options.dryRun && isSupabaseAgentReady(config)
+      ? await createAgentRun(config, {
+          triggerSource: process.env.GITHUB_ACTIONS ? 'github_actions' : 'manual_cli',
+          llmProvider: config.llmProvider,
+          batchSize: queue.length,
+        })
+      : null;
 
-    const coordCheck = await checkCoordinates(pin, config, {
-      cachedCoord,
-      force: options.force,
-      noNominatim: options.noNominatim,
-    });
-    const dupCheck = checkDuplicates(pin, allPins);
-    const metaCheck = await lookupTitleMetadata(pin, config);
-    const evaluation = await evaluateWithLlm(
-      pin,
-      coordCheck,
-      dupCheck,
-      metaCheck,
-      config
-    );
+  try {
+    for (let i = 0; i < queue.length; i += 1) {
+      const pin = queue[i];
+      try {
+        const prev = existingMap.get(pin.locationId);
+        const cachedCoord = prev?.checks_json?.coordinates ?? null;
 
-    summaryCounts[evaluation.status] = (summaryCounts[evaluation.status] ?? 0) + 1;
+        const coordCheck = await checkCoordinates(pin, config, {
+          cachedCoord,
+          force: options.force,
+          noNominatim: options.noNominatim,
+        });
+        const dupCheck = checkDuplicates(pin, allPins);
+        const metaCheck = await lookupTitleMetadata(pin, config);
+        const evaluation = await evaluateWithLlm(
+          pin,
+          coordCheck,
+          dupCheck,
+          metaCheck,
+          config
+        );
 
-    const checksJson = {
-      coordinates: coordCheck,
-      duplicates: dupCheck,
-      metadata: {
-        titleConfirmed: metaCheck.titleConfirmed,
-        sourcesChecked: metaCheck.sourcesChecked,
-        tmdbId: metaCheck.tmdbMatch?.id ?? null,
-        wikidataQid: metaCheck.wikidataMatch?.qid ?? null,
-        wikipediaTitle: metaCheck.wikipediaMatch?.title ?? null,
-      },
-      evaluatedBy: evaluation.usedLlm ? config.llmProvider : 'deterministic_rules',
-    };
+        summaryCounts.processed += 1;
+        summaryCounts[evaluation.status] = (summaryCounts[evaluation.status] ?? 0) + 1;
 
-    console.log(
-      `[${i + 1}/${queue.length}] ${pin.locationId} | "${pin.title}" (${pin.realCity}, ${pin.realCountry}) -> ${evaluation.status.toUpperCase()} (${evaluation.location_relation}, conf=${evaluation.confidence.toFixed(2)}, coord=${coordCheck.provider}) :: ${evaluation.reasoning}`
-    );
+        const checksJson = {
+          coordinates: coordCheck,
+          duplicates: dupCheck,
+          metadata: {
+            titleConfirmed: metaCheck.titleConfirmed,
+            sourcesChecked: metaCheck.sourcesChecked,
+            tmdbId: metaCheck.tmdbMatch?.id ?? null,
+            wikidataQid: metaCheck.wikidataMatch?.qid ?? null,
+            wikipediaTitle: metaCheck.wikipediaMatch?.title ?? null,
+          },
+          evaluatedBy: evaluation.usedLlm ? config.llmProvider : 'deterministic_rules',
+        };
 
-    if (!options.dryRun && isSupabaseAgentReady(config)) {
-      await upsertVerificationResult(config, {
-        location_id: pin.locationId,
-        source_type: pin.sourceType,
-        status: evaluation.status,
-        location_relation: evaluation.location_relation,
-        confidence: evaluation.confidence,
-        reasoning: evaluation.reasoning,
-        suggested_fixes: evaluation.suggested_fixes,
-        checks_json: checksJson,
-        evidence_urls: metaCheck.evidenceUrls,
-        ...(options.force ? { reviewed_by_admin: false } : {}),
-      });
+        console.log(
+          `[${i + 1}/${queue.length}] ${pin.locationId} | "${pin.title}" (${pin.realCity}, ${pin.realCountry}) -> ${evaluation.status.toUpperCase()} (${evaluation.location_relation}, conf=${evaluation.confidence.toFixed(2)}, coord=${coordCheck.provider}) :: ${evaluation.reasoning}`
+        );
+
+        if (!options.dryRun && isSupabaseAgentReady(config)) {
+          await upsertVerificationResult(config, {
+            location_id: pin.locationId,
+            source_type: pin.sourceType,
+            status: evaluation.status,
+            location_relation: evaluation.location_relation,
+            confidence: evaluation.confidence,
+            reasoning: evaluation.reasoning,
+            suggested_fixes: evaluation.suggested_fixes,
+            checks_json: checksJson,
+            evidence_urls: metaCheck.evidenceUrls,
+            ...(options.force ? { reviewed_by_admin: false } : {}),
+          });
+        }
+      } catch (pinErr) {
+        summaryCounts.errors += 1;
+        console.error(
+          `[${i + 1}/${queue.length}] Error auditing ${pin.locationId}:`,
+          pinErr instanceof Error ? pinErr.message : pinErr
+        );
+      }
     }
+
+    await finishAgentRun(config, runId, {
+      ...summaryCounts,
+      status: 'completed',
+      notes: `Batch completed (${summaryCounts.processed} processed, ${summaryCounts.errors} errors)`,
+    });
+  } catch (fatalErr) {
+    await finishAgentRun(config, runId, {
+      ...summaryCounts,
+      status: 'failed',
+      notes: fatalErr instanceof Error ? fatalErr.message : 'Batch failed',
+    });
+    throw fatalErr;
   }
 
   console.log('[verify-agent] Run complete:', summaryCounts);

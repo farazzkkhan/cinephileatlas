@@ -174,9 +174,11 @@ export function selectVerificationQueue(communityPins, seedPins, existingMap, op
     candidates.sort((a, b) => {
       const pa = existingMap.get(a.locationId);
       const pb = existingMap.get(b.locationId);
-      if (!pa && pb) return -1;
-      if (pa && !pb) return 1;
-      if (!pa && !pb) return 0;
+      const aPending = !pa || pa.status === 'pending';
+      const bPending = !pb || pb.status === 'pending';
+      if (aPending && !bPending) return -1;
+      if (!aPending && bPending) return 1;
+      if (aPending && bPending) return 0;
       return Date.parse(pa.last_checked_at) - Date.parse(pb.last_checked_at);
     });
 
@@ -187,6 +189,60 @@ export function selectVerificationQueue(communityPins, seedPins, existingMap, op
   const orderedSeed = filterAndSort(seedPins);
 
   return [...orderedCommunity, ...orderedSeed].slice(0, options.batchSize);
+}
+
+export async function createAgentRun(config, info) {
+  if (!isSupabaseAgentReady(config)) return null;
+  try {
+    const url = `${config.supabaseUrl}/rest/v1/agent_runs`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        ...authHeaders(config),
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify({
+        trigger_source: info.triggerSource,
+        llm_provider: info.llmProvider,
+        batch_size: info.batchSize,
+        status: 'running',
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return rows?.[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function finishAgentRun(config, runId, summary) {
+  if (!runId || !isSupabaseAgentReady(config)) return;
+  try {
+    const url = `${config.supabaseUrl}/rest/v1/agent_runs?id=eq.${encodeURIComponent(runId)}`;
+    await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        ...authHeaders(config),
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        finished_at: new Date().toISOString(),
+        processed_count: summary.processed,
+        verified_count: summary.verified,
+        needs_review_count: summary.needs_review,
+        flagged_count: summary.flagged,
+        unverifiable_count: summary.unverifiable,
+        error_count: summary.errors,
+        status: summary.status,
+        notes: summary.notes ?? null,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    // Best-effort logging only — never fail the batch if agent_runs doesn't exist
+  }
 }
 
 export async function upsertVerificationResult(config, record) {
