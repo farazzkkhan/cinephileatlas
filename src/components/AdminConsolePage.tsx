@@ -445,7 +445,7 @@ export function AdminConsolePage({
   // 1. Auth / Profile Loading
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6">
+      <div className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 overflow-y-auto overflow-x-hidden flex flex-col items-center justify-center p-6">
         <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center shadow-xl">
           <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
         </div>
@@ -459,7 +459,7 @@ export function AdminConsolePage({
   // 2. Signed Out
   if (!user) {
     return (
-      <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex items-center justify-center p-4 sm:p-6">
+      <div className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 overflow-y-auto overflow-x-hidden flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md rounded-3xl bg-zinc-900/85 backdrop-blur-xl border border-white/12 p-6 sm:p-8 shadow-2xl space-y-5 text-center">
           <div className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/30 text-sky-400 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
@@ -517,7 +517,7 @@ export function AdminConsolePage({
   // 3. Signed In, Not Admin
   if (profile?.is_admin !== true) {
     return (
-      <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex items-center justify-center p-4 sm:p-6">
+      <div className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 overflow-y-auto overflow-x-hidden flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md rounded-3xl bg-zinc-900/85 backdrop-blur-xl border border-rose-500/25 p-6 sm:p-8 shadow-2xl space-y-5 text-center">
           <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-rose-400 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-7 h-7" />
@@ -565,7 +565,10 @@ export function AdminConsolePage({
   const displayedQueueRows = filteredQueueRows.slice(0, queuePageSize);
 
   return (
-    <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 overflow-x-hidden">
+    <div
+      style={{ paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom))' }}
+      className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 overflow-y-auto overflow-x-hidden overscroll-contain atlas-scroll"
+    >
       {/* Subtle Top Atmospheric Gradient */}
       <div className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-gradient-to-b from-sky-500/10 via-rose-500/5 to-transparent" />
 
