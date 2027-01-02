@@ -179,6 +179,11 @@ export const PrivacyPage = memo(function PrivacyPage({ isOpen, onClose }: Privac
             map tiles and Street View), and <strong className="text-white">TMDB / OMDb</strong>{' '}
             (title posters, ratings, and metadata lookup where enabled).
           </p>
+          <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            CinephileAtlas also uses <strong className="text-white">Vercel Web Analytics</strong> for
+            cookieless, anonymized aggregate traffic metrics (page views, referrers, country, and
+            device type), with visitor sessions automatically discarded after 24 hours.
+          </p>
         </section>
 
         {/* 5. Data Retention, Revocation & Deletion */}

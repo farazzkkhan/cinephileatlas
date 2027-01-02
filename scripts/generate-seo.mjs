@@ -251,6 +251,13 @@ function renderTopbar() {
     </header>`;
 }
 
+function renderAnalyticsSnippet() {
+  return `    <script>
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    </script>
+    <script defer src="/_vercel/insights/script.js"></script>`;
+}
+
 function renderFooter() {
   return `
     <footer class="footer">
@@ -457,6 +464,7 @@ function renderGuidePage(group, relatedGroups) {
       ${relatedHtml}
       ${renderFooter()}
     </main>
+${renderAnalyticsSnippet()}
   </body>
 </html>`;
 }
@@ -540,6 +548,7 @@ function renderIndexPage(groups) {
       ${sectionsHtml}
       ${renderFooter()}
     </main>
+${renderAnalyticsSnippet()}
   </body>
 </html>`;
 }

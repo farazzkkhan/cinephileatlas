@@ -18,7 +18,7 @@
       "destination": "/locations/:slug/index.html"
     },
     {
-      "source": "/((?!api/|locations(?:/|$)|assets/|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|manifest\\.webmanifest$).*)",
+      "source": "/((?!_vercel/|api/|locations(?:/|$)|assets/|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|manifest\\.webmanifest$).*)",
       "destination": "/index.html"
     }
   ]
