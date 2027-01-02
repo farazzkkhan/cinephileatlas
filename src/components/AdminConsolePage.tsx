@@ -1091,10 +1091,13 @@ export function AdminConsolePage({
                           <div className="text-xs text-zinc-300">
                             {row.location.realSpot} · {row.location.realCity},{' '}
                             {row.location.realCountry}
-                            <span className="text-zinc-500 font-mono text-[11px]">
-                              {' '}
-                              · {row.location.lat.toFixed(4)}, {row.location.lng.toFixed(4)}
-                            </span>
+                            {Number.isFinite(row.location.lat) &&
+                              Number.isFinite(row.location.lng) && (
+                                <span className="text-zinc-500 font-mono text-[11px]">
+                                  {' '}
+                                  · {row.location.lat.toFixed(4)}, {row.location.lng.toFixed(4)}
+                                </span>
+                              )}
                           </div>
 
                           {row.verification ? (

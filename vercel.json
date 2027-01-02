@@ -18,7 +18,35 @@
       "destination": "/locations/:slug/index.html"
     },
     {
-      "source": "/((?!_vercel/|api/|locations(?:/|$)|assets/|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|manifest\\.webmanifest$).*)",
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/u/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/spot/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/:path((?!_vercel/|api/|locations/|locations$|assets/|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|manifest\\.webmanifest$).*)",
       "destination": "/index.html"
     }
   ]

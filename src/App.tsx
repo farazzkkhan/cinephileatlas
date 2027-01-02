@@ -1,6 +1,17 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 import { AddLocationModal } from './components/AddLocationModal';
 import { AtlasScoutDrawer } from './components/AtlasScoutDrawer';
 import { CelebrationToast, type CelebrationNotice } from './components/CelebrationToast';
@@ -64,9 +75,93 @@ import {
   type PassportEntry,
 } from './utils/gamification';
 
-const AdminConsolePage = lazy(() =>
-  import('./components/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
-);
+const ADMIN_CHUNK_RELOAD_KEY = 'cinephileatlas_admin_chunk_reload';
+
+const AdminConsolePage = lazy(async () => {
+  try {
+    const mod = await import('./components/AdminConsolePage');
+    try {
+      sessionStorage.removeItem(ADMIN_CHUNK_RELOAD_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    return { default: mod.AdminConsolePage };
+  } catch (err) {
+    // Handle stale Vite chunk hashes right after a new Vercel deployment
+    if (typeof window !== 'undefined') {
+      try {
+        if (!sessionStorage.getItem(ADMIN_CHUNK_RELOAD_KEY)) {
+          sessionStorage.setItem(ADMIN_CHUNK_RELOAD_KEY, '1');
+          window.location.reload();
+          return new Promise<never>(() => {});
+        }
+      } catch {
+        // fall through to ErrorBoundary
+      }
+    }
+    throw err;
+  }
+});
+
+class AdminErrorBoundary extends Component<
+  { children: ReactNode; onBackToMap: () => void },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { children: ReactNode; onBackToMap: () => void }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Failed to load the Admin Console.',
+    };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled via visible recovery UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-3xl bg-zinc-900/90 border border-white/12 p-6 text-center space-y-4 shadow-2xl">
+            <h1 className="text-lg font-extrabold text-white">
+              Could Not Load Admin Console
+            </h1>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              A new deployment may have updated app assets. Reload the page to fetch the latest
+              version.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full min-h-[42px] px-4 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Reload Page</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, errorMessage: '' });
+                  this.props.onBackToMap();
+                }}
+                className="w-full min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-bold text-zinc-200 cursor-pointer"
+              >
+                Back to Map
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
 const WELCOME_SEEN_KEY = 'cinephileatlas_welcome_seen';
@@ -1414,26 +1509,28 @@ export function App() {
 
   if (isAdminRoute) {
     return (
-      <Suspense
-        fallback={
-          <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center shadow-xl">
-              <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
+      <AdminErrorBoundary onBackToMap={handleCloseAdminConsole}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 h-dvh w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6">
+              <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center shadow-xl">
+                <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
+              </div>
+              <p className="mt-4 text-sm font-semibold text-zinc-300">
+                Loading Admin Console...
+              </p>
             </div>
-            <p className="mt-4 text-sm font-semibold text-zinc-300">
-              Loading Admin Console...
-            </p>
-          </div>
-        }
-      >
-        <AdminConsolePage
-          allLocations={allLocations}
-          onBackToMap={handleCloseAdminConsole}
-          onInspectPin={handleOpenSpotFromCard}
-          onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
-          onCommunityPinRestored={(loc) => addCommunityLocation(loc)}
-        />
-      </Suspense>
+          }
+        >
+          <AdminConsolePage
+            allLocations={allLocations}
+            onBackToMap={handleCloseAdminConsole}
+            onInspectPin={handleOpenSpotFromCard}
+            onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
+            onCommunityPinRestored={(loc) => addCommunityLocation(loc)}
+          />
+        </Suspense>
+      </AdminErrorBoundary>
     );
   }
 
