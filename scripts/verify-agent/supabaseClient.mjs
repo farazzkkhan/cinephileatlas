@@ -42,13 +42,42 @@ export async function loadSeedPins() {
   return pins;
 }
 
-function authHeaders(config) {
-  return {
+export function authHeaders(config) {
+  const headers = {
     apikey: config.supabaseServiceRoleKey,
-    Authorization: `Bearer ${config.supabaseServiceRoleKey}`,
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    'User-Agent': config.supabaseUserAgent || 'CinephileAtlasVerifier/1.0',
   };
+  // Legacy JWT service_role keys require Authorization: Bearer <jwt>;
+  // new sb_secret_... keys must use ONLY the apikey header (not Bearer).
+  if (config.supabaseDiag?.keyKind !== 'sb_secret') {
+    headers.Authorization = `Bearer ${config.supabaseServiceRoleKey}`;
+  }
+  return headers;
+}
+
+export async function probeSupabaseRest(config) {
+  if (!isSupabaseAgentReady(config)) return null;
+  const probeUrl = `${config.supabaseUrl}/rest/v1/pin_verifications?select=location_id&limit=1`;
+  try {
+    const res = await fetch(probeUrl, {
+      method: 'GET',
+      headers: authHeaders(config),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      return { ok: true, status: res.status, message: 'OK' };
+    }
+    const text = (await res.text()).slice(0, 300);
+    return { ok: false, status: res.status, message: text || res.statusText };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export function isSupabaseAgentReady(config) {

@@ -7,6 +7,7 @@ import {
   finishAgentRun,
   isSupabaseAgentReady,
   loadSeedPins,
+  probeSupabaseRest,
   selectVerificationQueue,
   upsertVerificationResult,
 } from './supabaseClient.mjs';
@@ -128,8 +129,20 @@ async function main() {
   console.log(
     `[verify-agent] Starting (batchSize=${options.batchSize}, dryRun=${options.dryRun}, force=${options.force}, llm=${config.llmProvider}, geoapify=${Boolean(config.geoapifyApiKey)}, tmdb=${Boolean(config.tmdbApiKey)})`
   );
+  console.log('[diag]', JSON.stringify(config.supabaseDiag));
 
   const supabaseReady = isSupabaseAgentReady(config);
+
+  if (
+    !options.dryRun &&
+    (config.supabaseDiag.keyKind === 'sb_publishable' ||
+      config.supabaseDiag.jwtRole === 'anon')
+  ) {
+    console.error(
+      'Wrong key in GitHub Secret SUPABASE_SERVICE_ROLE_KEY: detected a public anon/publishable key instead of service_role/sb_secret.'
+    );
+    process.exit(1);
+  }
 
   if (!options.dryRun && !supabaseReady) {
     const missing = [];
@@ -141,6 +154,17 @@ async function main() {
       )}. Set them or pass --dry-run to audit local seed pins without writing to Supabase.`
     );
     process.exit(1);
+  }
+
+  if (supabaseReady) {
+    const probe = await probeSupabaseRest(config);
+    if (probe) {
+      console.log(
+        `[diag] probe GET /rest/v1/pin_verifications?select=location_id&limit=1 -> HTTP ${probe.status}${
+          probe.ok ? ' OK' : ` ERROR: ${probe.message}`
+        }`
+      );
+    }
   }
 
   const seedPins = await loadSeedPins();
@@ -270,13 +294,13 @@ async function main() {
 
     await finishAgentRun(config, runId, {
       ...summaryCounts,
-      status: upsertFailures > 0 ? 'failed' : 'completed',
+      status: upsertFailures > 0 || summaryCounts.errors > 0 ? 'failed' : 'completed',
       notes: `Batch completed (${summaryCounts.processed} processed, ${summaryCounts.errors} errors, ${upsertFailures} upsert failures)`,
     });
 
-    if (!options.dryRun && upsertFailures > 0) {
+    if (!options.dryRun && (upsertFailures > 0 || summaryCounts.errors > 0)) {
       console.error(
-        `[verify-agent] ERROR: ${upsertFailures} pin_verifications upsert(s) failed during non-dry-run execution.`
+        `[verify-agent] ERROR: ${summaryCounts.errors} error(s) (${upsertFailures} pin_verifications upsert failure(s)) during non-dry-run execution.`
       );
       process.exitCode = 1;
     }
