@@ -46,7 +46,6 @@ import {
   type PassportEntry,
 } from '../utils/gamification';
 import { buildResolvedLocationIndex } from '../utils/resolvePassportLocation';
-import { AiAgentMonitorTab } from './AiAgentMonitorTab';
 import { AvatarPicker, CinemaAvatar } from './CinemaAvatar';
 import { TiltCard3D } from './Cinema3DDecor';
 import { PassportPosterCard } from './PassportPosterCard';
@@ -65,12 +64,13 @@ interface PassportDrawerProps {
   onSelectLocation: (location: FilmingLocation) => void;
   onCompareFriend: (data: FriendComparisonData) => void;
   onOpenProfile: (username: string) => void;
+  onOpenAdminConsole?: () => void;
   onCommunityPinHidden?: (locationId: string) => void;
   onFriendRequestsCountChange: (count: number) => void;
   onOpenPrivacy?: (e?: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
-type PassportTab = 'visited' | 'bucketList' | 'friends' | 'aiMonitor';
+type PassportTab = 'visited' | 'bucketList' | 'friends';
 
 export const PassportDrawer = memo(function PassportDrawer({
   isOpen,
@@ -86,6 +86,7 @@ export const PassportDrawer = memo(function PassportDrawer({
   onSelectLocation,
   onCompareFriend,
   onOpenProfile,
+  onOpenAdminConsole,
   onCommunityPinHidden,
   onFriendRequestsCountChange,
   onOpenPrivacy,
@@ -118,20 +119,12 @@ export const PassportDrawer = memo(function PassportDrawer({
   );
   const [isLoadingFriendCard, setIsLoadingFriendCard] = useState(false);
 
-  // Admin Moderation & AI Monitor count state
+  // Admin Moderation Queue state
   const [openReports, setOpenReports] = useState<LocationReportRow[]>([]);
   const [isLoadingReports, setIsLoadingReports] = useState(false);
   const [modQueueExpanded, setModQueueExpanded] = useState(true);
   const [processingReportId, setProcessingReportId] = useState<string | null>(null);
-  const [aiNeedsReviewCount, setAiNeedsReviewCount] = useState<number>(0);
   const [extraCommunityLocations, setExtraCommunityLocations] = useState<FilmingLocation[]>([]);
-
-  // Strict RBAC guard: never leave non-admin or logged-out users on the AI Monitor tab
-  useEffect(() => {
-    if (profile?.is_admin !== true && tab === 'aiMonitor') {
-      setTab('visited');
-    }
-  }, [profile?.is_admin, tab]);
 
   const loadFriends = useCallback(async () => {
     if (!user || !isSupabaseReady) {
@@ -461,6 +454,20 @@ export const PassportDrawer = memo(function PassportDrawer({
                   </button>
                 </div>
               )}
+
+              {/* Discreet Admin Console Link (Visible ONLY when profile?.is_admin === true) */}
+              {profile?.is_admin === true && onOpenAdminConsole && (
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onOpenAdminConsole}
+                    className="w-full min-h-[36px] px-3 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-400/30 text-xs font-bold text-sky-200 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Admin Console ↗</span>
+                  </button>
+                </div>
+              )}
             </div>
           </TiltCard3D>
 
@@ -652,13 +659,9 @@ export const PassportDrawer = memo(function PassportDrawer({
           </div>
         </div>
 
-        {/* Visited / Bucket List / Friends / Admin AI Monitor Tabs */}
+        {/* Visited / Bucket List / Friends Tabs */}
         <div className="px-5 pt-3">
-          <div
-            className={`grid ${
-              profile?.is_admin === true ? 'grid-cols-4' : 'grid-cols-3'
-            } rounded-xl bg-zinc-900 p-1 border border-white/10`}
-          >
+          <div className="grid grid-cols-3 rounded-xl bg-zinc-900 p-1 border border-white/10">
             <button
               type="button"
               onClick={() => setTab('visited')}
@@ -694,41 +697,12 @@ export const PassportDrawer = memo(function PassportDrawer({
                 </span>
               )}
             </button>
-            {profile?.is_admin === true && (
-              <button
-                type="button"
-                onClick={() => setTab('aiMonitor')}
-                className={`relative min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                  tab === 'aiMonitor' ? 'bg-zinc-800 text-white shadow-xs' : 'text-zinc-400'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span className="truncate">AI Agent</span>
-                {aiNeedsReviewCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-zinc-950 font-mono text-[10px] font-bold">
-                    {aiNeedsReviewCount}
-                  </span>
-                )}
-              </button>
-            )}
           </div>
         </div>
 
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden atlas-scroll p-5 space-y-3">
-          {tab === 'aiMonitor' && profile?.is_admin === true ? (
-            <AiAgentMonitorTab
-              isAdmin={profile?.is_admin === true}
-              isOpen={isOpen && tab === 'aiMonitor'}
-              allLocations={allLocations}
-              onInspectPin={(loc) => {
-                onSelectLocation(loc);
-                onClose();
-              }}
-              onCommunityPinHidden={onCommunityPinHidden}
-              onNeedsReviewCountChange={setAiNeedsReviewCount}
-            />
-          ) : tab === 'friends' ? (
+          {tab === 'friends' ? (
             !user ? (
               <div className="text-center py-8 px-4 space-y-3">
                 <div className="w-12 h-12 rounded-full bg-blue-500/15 text-blue-400 border border-blue-400/25 flex items-center justify-center mx-auto">

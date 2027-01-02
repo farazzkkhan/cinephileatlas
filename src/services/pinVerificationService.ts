@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase';
 import type { FilmingLocation } from '../types/location';
 import {
-  hideCommunityLocation,
   mapCommunityRowToLocation,
+  setCommunityLocationHidden,
   type CommunityLocationRow,
 } from './communityLocationsService';
 
@@ -148,7 +148,7 @@ export async function fetchAllPinVerifications(): Promise<PinVerificationRecord[
   return allRows;
 }
 
-export async function fetchRecentAgentRuns(): Promise<{
+export async function fetchRecentAgentRuns(limit = 15): Promise<{
   available: boolean;
   runs: AgentRunRecord[];
 }> {
@@ -158,7 +158,7 @@ export async function fetchRecentAgentRuns(): Promise<{
     .from('agent_runs')
     .select('*')
     .order('started_at', { ascending: false })
-    .limit(10);
+    .limit(limit);
 
   if (error) {
     return { available: false, runs: [] };
@@ -322,35 +322,56 @@ export async function adminMarkPinVerified(
   return data as PinVerificationRecord;
 }
 
-export async function adminHideVerificationPin(
+export async function adminToggleCommunityHiddenVerification(
   locationId: string,
-  sourceType: 'community' | 'seed'
-): Promise<void> {
+  sourceType: 'community' | 'seed',
+  hide: boolean,
+  currentStatus?: string | null
+): Promise<{ updatedLocation: FilmingLocation | null; verification: PinVerificationRecord }> {
   if (!supabase) throw new Error('Supabase is not configured.');
 
+  let updatedLocation: FilmingLocation | null = null;
   if (sourceType === 'community' || locationId.startsWith('community-')) {
-    await hideCommunityLocation(locationId);
+    updatedLocation = await setCommunityLocationHidden(locationId, hide);
   }
 
+  const nextStatus = hide
+    ? 'flagged'
+    : currentStatus && currentStatus !== 'flagged' && currentStatus !== 'pending'
+      ? currentStatus
+      : 'needs_review';
+
   const nowIso = new Date().toISOString();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('pin_verifications')
     .upsert(
       {
         location_id: locationId,
         source_type: sourceType,
-        status: 'flagged',
+        status: nextStatus,
         reviewed_by_admin: true,
         last_checked_at: nowIso,
         updated_at: nowIso,
       },
       { onConflict: 'location_id' }
-    );
+    )
+    .select()
+    .single();
 
-  if (error) {
-    throw new Error(error.message);
+  if (error || !data) {
+    throw new Error(error?.message || 'Failed to update moderation status.');
   }
+
   verificationCache.delete(locationId);
+  verificationCache.delete(locationId.replace(/^community-/, ''));
+  return { updatedLocation, verification: data as PinVerificationRecord };
+}
+
+export async function adminHideVerificationPin(
+  locationId: string,
+  sourceType: 'community' | 'seed'
+): Promise<void> {
+  await adminToggleCommunityHiddenVerification(locationId, sourceType, true);
 }
 
 export async function adminRequeuePin(

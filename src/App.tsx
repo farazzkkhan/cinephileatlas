@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { AddLocationModal } from './components/AddLocationModal';
 import { AtlasScoutDrawer } from './components/AtlasScoutDrawer';
 import { CelebrationToast, type CelebrationNotice } from './components/CelebrationToast';
@@ -64,12 +64,20 @@ import {
   type PassportEntry,
 } from './utils/gamification';
 
+const AdminConsolePage = lazy(() =>
+  import('./components/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
+);
+
 const GUEST_DAILY_XP_KEY = 'cinephileatlas_guest_daily_xp_v1';
 const WELCOME_SEEN_KEY = 'cinephileatlas_welcome_seen';
 const DEFAULT_DOCUMENT_TITLE =
   'CinephileAtlas — Explore Movie, TV & Anime Filming Locations';
 const DEFAULT_DOCUMENT_DESCRIPTION =
   'CinephileAtlas — Explore real-world movie, TV show, and anime filming locations on an interactive Google Maps globe.';
+
+function isAdminPath(pathname: string): boolean {
+  return /^\/admin(?:\/.*)?$/i.test(pathname);
+}
 
 function isPrivacyPath(pathname: string): boolean {
   return /^\/privacy\/?$/i.test(pathname);
@@ -152,10 +160,14 @@ export function App() {
   const [isPrivacyOpen, setIsPrivacyOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? isPrivacyPath(window.location.pathname) : false
   );
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isAdminPath(window.location.pathname) : false
+  );
   const [landedOnDeepLink] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(
-      isPrivacyPath(window.location.pathname) ||
+      isAdminPath(window.location.pathname) ||
+        isPrivacyPath(window.location.pathname) ||
         parseProfileUsernameFromPath(window.location.pathname) ||
         parseSpotIdFromLocation(window.location.pathname, window.location.search)
     );
@@ -309,6 +321,7 @@ export function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      setIsAdminRoute(isAdminPath(window.location.pathname));
       setIsPrivacyOpen(isPrivacyPath(window.location.pathname));
       setProfileRouteUsername(parseProfileUsernameFromPath(window.location.pathname));
       const spotId = parseSpotIdFromLocation(window.location.pathname, window.location.search);
@@ -331,7 +344,11 @@ export function App() {
     let nextTitle = DEFAULT_DOCUMENT_TITLE;
     let nextDescription = DEFAULT_DOCUMENT_DESCRIPTION;
 
-    if (isPrivacyOpen) {
+    if (isAdminRoute) {
+      nextTitle = 'Admin Console | CinephileAtlas';
+      nextDescription =
+        'CinephileAtlas administrator moderation and AI pin verification console.';
+    } else if (isPrivacyOpen) {
       nextTitle = 'Privacy Policy — CinephileAtlas';
       nextDescription =
         'Read how CinephileAtlas handles Google Sign-In data, Explorer Passports, optional GPS checks, and account deletion.';
@@ -348,7 +365,22 @@ export function App() {
     if (metaDesc) {
       metaDesc.setAttribute('content', nextDescription);
     }
-  }, [isPrivacyOpen, profileRouteUsername, selectedLocation]);
+
+    const existingRobots = document.querySelector('meta[name="robots"][data-cinephile-admin="true"]');
+    if (isAdminRoute) {
+      if (!existingRobots) {
+        const robotsMeta = document.createElement('meta');
+        robotsMeta.setAttribute('name', 'robots');
+        robotsMeta.setAttribute('content', 'noindex, nofollow');
+        robotsMeta.setAttribute('data-cinephile-admin', 'true');
+        document.head.appendChild(robotsMeta);
+      } else {
+        existingRobots.setAttribute('content', 'noindex, nofollow');
+      }
+    } else if (existingRobots) {
+      existingRobots.remove();
+    }
+  }, [isAdminRoute, isPrivacyOpen, profileRouteUsername, selectedLocation]);
 
   // Resolve /spot/:id or /?pin=:id deep-link once static + community pins finish loading
   useEffect(() => {
@@ -408,6 +440,26 @@ export function App() {
     setIsFriendsOpen(false);
     setIsLeaderboardOpen(false);
     setIsAddModalOpen(false);
+  }, []);
+
+  const handleOpenAdminConsole = useCallback(() => {
+    if (typeof window !== 'undefined' && !isAdminPath(window.location.pathname)) {
+      window.history.pushState({ admin: true }, '', '/admin');
+    }
+    setIsAdminRoute(true);
+    setIsPrivacyOpen(false);
+    setProfileRouteUsername(null);
+    setIsPassportOpen(false);
+    setIsFriendsOpen(false);
+    setIsLeaderboardOpen(false);
+    setIsAddModalOpen(false);
+  }, []);
+
+  const handleCloseAdminConsole = useCallback(() => {
+    if (typeof window !== 'undefined' && isAdminPath(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
   }, []);
 
   const handleClosePrivacy = useCallback(() => {
@@ -697,6 +749,7 @@ export function App() {
       if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
         window.history.pushState({ spotId: location.id }, '', nextPath);
       }
+      setIsAdminRoute(false);
       setProfileRouteUsername(null);
       setIsPassportOpen(false);
       handleSelectLocation(location);
@@ -1198,6 +1251,7 @@ export function App() {
         onSelectLocation={handleOpenSpotFromCard}
         onCompareFriend={(data) => setCompareFriend(data)}
         onOpenProfile={handleOpenProfile}
+        onOpenAdminConsole={handleOpenAdminConsole}
         onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
         onFriendRequestsCountChange={setPendingFriendRequestsCount}
         onOpenPrivacy={handleOpenPrivacy}
@@ -1357,6 +1411,31 @@ export function App() {
         !isCollectionsOpen && <SetupBanner />}
     </main>
   );
+
+  if (isAdminRoute) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6">
+            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center shadow-xl">
+              <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
+            </div>
+            <p className="mt-4 text-sm font-semibold text-zinc-300">
+              Loading Admin Console...
+            </p>
+          </div>
+        }
+      >
+        <AdminConsolePage
+          allLocations={allLocations}
+          onBackToMap={handleCloseAdminConsole}
+          onInspectPin={handleOpenSpotFromCard}
+          onCommunityPinHidden={(locId) => removeCommunityLocation(locId)}
+          onCommunityPinRestored={(loc) => addCommunityLocation(loc)}
+        />
+      </Suspense>
+    );
+  }
 
   if (!hasApiKey) {
     return appShell;

@@ -314,20 +314,54 @@ export async function createCommunityLocation(
   return mapCommunityRowToLocation(data as CommunityLocationRow);
 }
 
-export async function hideCommunityLocation(rowId: string): Promise<void> {
+export async function fetchAllCommunityLocationsAdmin(
+  includeHidden = true
+): Promise<FilmingLocation[]> {
+  if (!supabase) return [];
+
+  let query = supabase
+    .from('community_locations')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (!includeHidden) {
+    query = query.or('is_hidden.eq.false,is_hidden.is.null');
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    throw new Error(`Could not load community locations: ${error.message}`);
+  }
+
+  return ((data ?? []) as CommunityLocationRow[]).map(mapCommunityRowToLocation);
+}
+
+export async function setCommunityLocationHidden(
+  rowId: string,
+  isHidden: boolean
+): Promise<FilmingLocation | null> {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
   }
 
   const cleanRowId = rowId.replace(/^community-/, '');
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('community_locations')
-    .update({ is_hidden: true })
-    .eq('id', cleanRowId);
+    .update({ is_hidden: isHidden })
+    .eq('id', cleanRowId)
+    .select()
+    .single();
 
   if (error) {
-    throw new Error(`Failed to hide pin: ${error.message}`);
+    throw new Error(`Failed to ${isHidden ? 'hide' : 'unhide'} pin: ${error.message}`);
   }
+
+  return data ? mapCommunityRowToLocation(data as CommunityLocationRow) : null;
+}
+
+export async function hideCommunityLocation(rowId: string): Promise<void> {
+  await setCommunityLocationHidden(rowId, true);
 }
 
 export async function deleteCommunityLocation(
